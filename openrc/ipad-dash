@@ -8,9 +8,8 @@ pidfile="/run/ipad-dash.pid"
 output_log="/var/log/ipad-dash.log"
 error_log="/var/log/ipad-dash.log"
 
-export QT_QPA_PLATFORM="linuxfb:fb=/dev/fb0:rotation=90"
+export QT_QPA_PLATFORM="linuxfb:fb=/dev/fb0"
 export QT_QPA_GENERIC_PLUGINS="evdevtouch:/dev/input/event1"
-export QT_QPA_EVDEV_TOUCHSCREEN_PARAMETERS="/dev/input/event1:rotate=90"
 export QT_QPA_FB_HIDECURSOR="1"
 export QT_QPA_FONTDIR="/usr/share/fonts"
 

@@ -3,9 +3,8 @@
 iPad mini 2 (j85) 2K Dark Bento Dashboard — PyQt6 (Qt 6 linuxfb + evdevtouch)
 
 Run via OpenRC service (/etc/init.d/ipad-dash) with:
-  QT_QPA_PLATFORM=linuxfb:fb=/dev/fb0:rotation=90
+  QT_QPA_PLATFORM=linuxfb:fb=/dev/fb0
   QT_QPA_GENERIC_PLUGINS=evdevtouch:/dev/input/event1
-  QT_QPA_EVDEV_TOUCHSCREEN_PARAMETERS=/dev/input/event1:rotate=90
   QT_QPA_FB_HIDECURSOR=1
 """
 import glob
@@ -43,10 +42,11 @@ from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
     QFrame,
+    QGraphicsScene,
+    QGraphicsView,
     QGridLayout,
     QHBoxLayout,
     QLabel,
-    QMainWindow,
     QPushButton,
     QScrollArea,
     QSlider,
@@ -625,9 +625,11 @@ class WakeEventFilter(QObject):
         return False
 
 
-class DashboardWindow(QMainWindow):
+class DashboardWindow(QWidget):
     def __init__(self):
         super().__init__()
+        self.setObjectName("CentralWidget")
+        self.setFixedSize(2048, 1536)
         self.config = load_config()
         save_config(self.config)
         self.sampler = SystemSampler()
@@ -638,7 +640,6 @@ class DashboardWindow(QMainWindow):
         self.last_ip_check = 0.0
         self.ip_str = get_wifi_ip()
 
-        self.setWindowFlags(Qt.WindowType.FramelessWindowHint)
         self.setCursor(Qt.CursorShape.BlankCursor)
         self.apply_backlight()
         self.apply_battery_limit()
@@ -665,11 +666,7 @@ class DashboardWindow(QMainWindow):
         self.keys.start()
 
     def _build_ui(self):
-        central = QWidget(self)
-        central.setObjectName("CentralWidget")
-        self.setCentralWidget(central)
-
-        root = QVBoxLayout(central)
+        root = QVBoxLayout(self)
         root.setContentsMargins(64, 46, 64, 58)
         root.setSpacing(34)
 
@@ -1168,6 +1165,30 @@ class DashboardWindow(QMainWindow):
         super().closeEvent(event)
 
 
+class RotatedHost(QGraphicsView):
+    """Host 2048x1536 landscape dashboard on native 1536x2048 portrait linuxfb (-90 deg)."""
+
+    def __init__(self, widget):
+        super().__init__()
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setViewportMargins(0, 0, 0, 0)
+        self.setBackgroundBrush(QColor(C_BG))
+        self.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+        self.setCursor(Qt.CursorShape.BlankCursor)
+        self.setStyleSheet("border: 0px; margin: 0px; padding: 0px; background: #0b0f19;")
+
+        scene = QGraphicsScene(0, 0, 2048, 1536, self)
+        scene.setBackgroundBrush(QColor(C_BG))
+        scene.addWidget(widget)
+        self.setScene(scene)
+        self.setSceneRect(0, 0, 2048, 1536)
+        self.rotate(-90)
+        self.centerOn(1024, 768)
+
+
 def main():
     signal.signal(signal.SIGTERM, lambda s, f: QApplication.quit())
     signal.signal(signal.SIGINT, lambda s, f: QApplication.quit())
@@ -1176,7 +1197,8 @@ def main():
     win = DashboardWindow()
     wf = WakeEventFilter(win)
     app.installEventFilter(wf)
-    win.showFullScreen()
+    host = RotatedHost(win)
+    host.showFullScreen()
     return app.exec()
 
 
