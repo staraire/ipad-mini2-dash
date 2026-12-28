@@ -1,0 +1,11 @@
+#!/sbin/openrc-run
+description="Start Apple A7 HSIC Wi-Fi radio"
+depend() {
+    need localmount
+    before iwd net
+}
+start() {
+    ebegin "Starting Apple A7 Wi-Fi"
+    /usr/lib/orchard/a7-wifi-start
+    eend $?
+}

@@ -1,0 +1,14 @@
+{
+  "brightness_pct": 88,
+  "night_auto_off": true,
+  "night_start": 23,
+  "night_end": 7,
+  "touch_wake": true,
+  "battery_limit_enabled": true,
+  "charge_start": 70,
+  "charge_end": 80,
+  "tz_offset": 8,
+  "pc_monitor_url": "",
+  "weather_city": "",
+  "custom_plugins": []
+}

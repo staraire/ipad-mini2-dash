@@ -1,0 +1,15 @@
+#!/sbin/openrc-run
+description="Set iPad battery charge thresholds (70%-80%)"
+depend() {
+    need localmount
+}
+start() {
+    ebegin "Setting battery charge limit 70%-80%"
+    if [ -w /sys/class/power_supply/battery/charge_control_start_threshold ]; then
+        echo 70 > /sys/class/power_supply/battery/charge_control_start_threshold
+    fi
+    if [ -w /sys/class/power_supply/battery/charge_control_end_threshold ]; then
+        echo 80 > /sys/class/power_supply/battery/charge_control_end_threshold
+    fi
+    eend $?
+}

@@ -1,0 +1,15 @@
+#!/sbin/openrc-run
+name="ipad-dash"
+description="iPad mini 2 Dark Bento Dashboard"
+command="/usr/bin/python3"
+command_args="/opt/ipad-dash/dash.py"
+command_background="yes"
+pidfile="/run/ipad-dash.pid"
+output_log="/var/log/ipad-dash.log"
+error_log="/var/log/ipad-dash.log"
+depend() {
+    need localmount orchard-a7-wifi iwd
+}
+start_pre() {
+    printf '\033[?25l\033[9;0]' > /dev/tty1 2>/dev/null || true
+}

@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+*.log
+*.tmp
+.env
+config/config.json
+.DS_Store
+Thumbs.db
