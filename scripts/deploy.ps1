@@ -16,11 +16,11 @@ if (-not $DoasPw) {
     finally { [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
 }
 
-Write-Host "==> Uploading src/dash.py to $Target ..."
-$dashContent = (Get-Content -Raw -Encoding UTF8 "$RepoRoot\src\dash.py").Replace("`r`n", "`n")
-$dashContent | ssh -o StrictHostKeyChecking=no $Target "mkdir -p /home/$User/dash-deploy && cat > /home/$User/dash-deploy/dash.py"
+Write-Host "==> Uploading src/dash_qt.py to $Target ..."
+$dashContent = (Get-Content -Raw -Encoding UTF8 "$RepoRoot\src\dash_qt.py").Replace("`r`n", "`n")
+$dashContent | ssh -o StrictHostKeyChecking=no $Target "mkdir -p /home/$User/dash-deploy && cat > /home/$User/dash-deploy/dash_qt.py"
 
-$installCmd = "cp -f /home/$User/dash-deploy/dash.py /opt/ipad-dash/dash.py && chmod +x /opt/ipad-dash/dash.py && rm -rf /home/$User/dash-deploy && rc-service ipad-dash restart"
+$installCmd = "cp -f /home/$User/dash-deploy/dash_qt.py /opt/ipad-dash/dash_qt.py && chmod +x /opt/ipad-dash/dash_qt.py && rm -rf /home/$User/dash-deploy && rc-service ipad-dash restart"
 
 if ($UpdateServices) {
     Write-Host "==> Uploading OpenRC services ..."
@@ -28,7 +28,7 @@ if ($UpdateServices) {
         $svcContent = (Get-Content -Raw -Encoding UTF8 "$RepoRoot\openrc\$svc").Replace("`r`n", "`n")
         $svcContent | ssh -o StrictHostKeyChecking=no $Target "cat > /home/$User/dash-deploy/$svc"
     }
-    $installCmd = "cp -f /home/$User/dash-deploy/dash.py /opt/ipad-dash/dash.py && chmod +x /opt/ipad-dash/dash.py && " +
+    $installCmd = "cp -f /home/$User/dash-deploy/dash_qt.py /opt/ipad-dash/dash_qt.py && chmod +x /opt/ipad-dash/dash_qt.py && " +
         "for s in ipad-dash orchard-a7-wifi battery-limit; do cp -f /home/$User/dash-deploy/`$s /etc/init.d/`$s && chmod +x /etc/init.d/`$s; done && " +
         "rm -rf /home/$User/dash-deploy && rc-service ipad-dash restart"
 }
