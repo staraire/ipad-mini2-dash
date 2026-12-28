@@ -377,6 +377,41 @@ def draw_ring_on(img, cx, cy, outer_r, thickness, pct, color, label, value_text,
     dm.text((cx - (lb[2] - lb[0]) // 2, cy + 10), label, font=fonts["ring_lbl"], fill=MUTED)
 
 
+def draw_battery_icon(draw, x, y, w, h, cap_int, charging=False):
+    nub_w, nub_h = 6, 16
+    if charging:
+        fill_c = GREEN
+    elif cap_int >= 40:
+        fill_c = GREEN
+    elif cap_int >= 20:
+        fill_c = AMBER
+    else:
+        fill_c = (248, 113, 113)
+    # Outer shell
+    draw.rounded_rectangle((x, y, x + w, y + h), radius=9, outline=MUTED, width=3)
+    # Right positive terminal nub
+    ny0 = y + (h - nub_h) // 2
+    draw.rounded_rectangle((x + w + 2, ny0, x + w + 2 + nub_w, ny0 + nub_h), radius=3, fill=MUTED)
+    # Inner fill bar
+    pad = 5
+    inner_max = w - pad * 2
+    inner_w = max(0, int(round(inner_max * max(0, min(100, cap_int)) / 100.0)))
+    if inner_w > 0:
+        draw.rounded_rectangle((x + pad, y + pad, x + pad + max(6, inner_w), y + h - pad), radius=5, fill=fill_c)
+    # Crisp charging bolt
+    if charging:
+        cx, cy = x + w // 2, y + h // 2
+        bolt = [
+            (cx + 3, cy - 12),
+            (cx - 7, cy + 1),
+            (cx - 1, cy + 1),
+            (cx - 3, cy + 12),
+            (cx + 7, cy - 1),
+            (cx + 1, cy - 1),
+        ]
+        draw.polygon(bolt, fill=BG)
+
+
 def draw_toggle(draw, x, y, w, h, enabled):
     draw.rounded_rectangle((x, y, x + w, y + h), radius=h // 2, fill=SKY if enabled else TOGGLE_OFF)
     kr = h - 12
@@ -421,16 +456,27 @@ class Dashboard:
             d.text((B3_X0 + 44, ry), k, font=self.fonts["cjk_sm"], fill=MUTED)
             ry += 74
 
-    def update_topbar(self, ip_str, bat_cap):
+    def update_topbar(self, ip_str, bat_cap, bat_status=""):
         x0, y0, x1, y1 = PAD + 280, 50, W - PAD - 102, 118
         self.draw.rectangle((x0, y0, x1, y1), fill=BG)
         self.draw.text((PAD + 296, 67), ip_str, font=self.fonts["mono_sm"], fill=MUTED)
-        lim = f" ({config['charge_start']}-{config['charge_end']}%)" if config.get("battery_limit_enabled") else ""
-        bat_lbl = f"BAT {bat_cap}%{lim}"
+        try:
+            cap_int = int(bat_cap)
+        except ValueError:
+            cap_int = 0
+        charging = (bat_status == "Charging")
+        bat_lbl = f"{bat_cap}%"
         bb = self.draw.textbbox((0, 0), bat_lbl, font=self.fonts["mono_sm"])
-        bx = W - PAD - 44 - 44 - 38 - (bb[2] - bb[0])
-        self.draw.ellipse((bx - 28, 76, bx - 12, 92), fill=GREEN)
-        self.draw.text((bx, 67), bat_lbl, font=self.fonts["mono_sm"], fill=GREEN)
+        lbl_w = bb[2] - bb[0]
+        # Align battery icon + compact percentage to the left of the gear button
+        icon_w, icon_h = 74, 36
+        nub_space = 8
+        rx = W - PAD - 44 - 44 - 36
+        icon_x = rx - icon_w - nub_space
+        icon_y = 83 - icon_h // 2
+        draw_battery_icon(self.draw, icon_x, icon_y, icon_w, icon_h, cap_int, charging)
+        lbl_c = GREEN if (charging or cap_int >= 40) else (AMBER if cap_int >= 20 else (248, 113, 113))
+        self.draw.text((icon_x - 16 - lbl_w, 67), bat_lbl, font=self.fonts["mono_sm"], fill=lbl_c)
         if not drawer_open:
             flush_rect(self.fb_arr, self.canvas, x0, y0, x1, y1)
 
@@ -740,7 +786,7 @@ def main():
 
     t0 = time.monotonic()
     tz = timezone(timedelta(hours=int(config.get("tz_offset", 8))))
-    dash.update_topbar(ip_str, bat_cap)
+    dash.update_topbar(ip_str, bat_cap, bat_status)
     dash.update_clock(datetime.now(tz))
     dash.update_weather_card(bat_status, bat_pwr, bat_cyc)
     dash.update_rings(sampler.cpu_pct, ram_pct)
@@ -822,7 +868,7 @@ def main():
                             apply_battery_limit()
                             dash.draw_drawer_full()
                             flush_rect(fb_arr, dash.canvas, DRAWER_X0, 700, W, 810)
-                            dash.update_topbar(ip_str, bat_cap)
+                            dash.update_topbar(ip_str, bat_cap, bat_status)
                         elif DRAWER_X0 + 36 <= lx <= W - 36 and 1190 <= ly <= 1300:
                             drawer_open = False
                             dash.close_drawer()
@@ -852,7 +898,7 @@ def main():
                     last_ip = now_m
                     ip_str = get_wifi_ip()
                     apply_backlight()
-                dash.update_topbar(ip_str, bat_cap)
+                dash.update_topbar(ip_str, bat_cap, bat_status)
                 dash.update_weather_card(bat_status, bat_pwr, bat_cyc)
                 dash.update_rings(sampler.cpu_pct, ram_pct)
                 dash.update_trend(sampler)
