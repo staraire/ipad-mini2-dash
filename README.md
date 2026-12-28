@@ -13,6 +13,8 @@ Lightweight 2K touch dashboard for **iPad mini 2 (Wi-Fi / `j85`)** running **Orc
 
 ```text
 ipad-mini2-dash/
+├── docs/
+│   └── SETUP.md                 # Complete Orchard Linux flashing & setup guide
 ├── src/
 │   └── dash.py                  # Main 2K partial-refresh Bento dashboard + touch drawer
 ├── config/
@@ -24,6 +26,10 @@ ipad-mini2-dash/
 └── scripts/
     └── deploy.ps1               # One-command deploy from Windows over SSH
 ```
+
+## Flashing & Setup Guide
+
+See [docs/SETUP.md](docs/SETUP.md) for the complete step-by-step guide: Ubuntu persistent USB creation, DFU/Orchard Linux installation, handling double APFS snapshots, enabling A7 HSIC Wi-Fi, configuring 70%–80% battery protection, and re-booting with `orchard launch`.
 
 ## Hardware & OS
 

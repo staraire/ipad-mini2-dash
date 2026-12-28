@@ -1,0 +1,165 @@
+# iPad mini 2 (j85) Orchard Linux 刷机与部署完整指南
+
+本文记录从零开始把一台 **iPad mini 2 Wi-Fi (`j85` / `iPad4,4`, Apple A7)** 刷入 **Orchard Linux (Minimal Alpine)** 并部署本仓库监控屏的完整步骤与踩坑总结。
+
+---
+
+## 1. 准备工作
+
+- **目标设备**：iPad mini 2 Wi-Fi（32 GB 版本实测，16 GB 亦可；建议电量 ≥ 50%）
+- **数据线**：**USB-A 转 Lightning** 线（直插电脑原生 USB 口，避免使用 Type-C 线或扩展坞）
+- **Linux 引导主机**：Mac 或运行 Linux 的电脑（Windows 下可用 **Rufus** 制作 **Ubuntu 24.04 LTS Desktop** 启动盘，U 盘建议 ≥ 16 GB，**持久分区**设为 `16 GB`）
+  - 笔记本 BIOS 设置（以 ThinkPad 为例）：
+    - `Startup → UEFI/Legacy Boot` 设为 `Both` + `UEFI First`
+    - `Security → Secure Boot` 设为 `Disabled`
+  - 从 U 盘启动后选择 **Try Ubuntu**（不要安装到电脑硬盘）
+
+---
+
+## 2. 在 Ubuntu 主机准备 Orchard 环境
+
+连上网后打开终端，安装 Orchard 工具：
+
+```bash
+sudo apt update && sudo apt install -y curl
+curl -fsSL https://github.com/OrchardLinux/tools/releases/latest/download/install.sh | sh
+```
+
+*(也可以提前将 `Orchard-linux-x86_64.tar.gz` 放入 U 盘 `orchard-offline/` 目录，进 Ubuntu 后复制到 `~/` 解压运行。)*
+
+配置 USB 权限并停用会抢占 USB 的 `ModemManager`：
+
+```bash
+orchard setup usb
+sudo systemctl stop ModemManager
+sudo systemctl disable ModemManager
+orchard doctor
+```
+
+---
+
+## 3. 进入 DFU 模式并安装 Minimal Alpine
+
+> 为什么选择 **Minimal Alpine** 而不是 **Omarchy A**？  
+> `orchard board j85` 显示 **`GPU desktop: missing`**，且设备仅 `952 MB` 内存。Minimal Alpine 启动后仅占约 `50 MB` 内存，最适合 7×24 小时桌面监控屏。
+
+### 3.1 手动进入 DFU 模式（iPad mini 2 带实体 Home 键）
+1. 用 USB-A 线将 iPad 连接到 Ubuntu 主机；
+2. 同时按住 **电源键 + Home 键** 约 8～10 秒；
+3. 屏幕彻底变黑后再数 2 秒，**松开电源键**，**继续按住 Home 键** 约 6～8 秒后松开；
+4. 确认屏幕保持**全黑**，且终端 `lsusb` 中出现 `05ac:1227 Apple, Inc. Mobile Device (DFU Mode)`。
+
+### 3.2 执行双系统缩容与安装
+先将你要设置的 iPad 登录密码写入临时文件：
+
+```bash
+printf '<YOUR_PASSWORD>\n' > ~/pw.txt && chmod 600 ~/pw.txt
+orchard install alpine \
+  --split 10 \
+  --ramdisk \
+  --ios 12.5.1 \
+  --ssh \
+  --yes \
+  --remove-snapshot \
+  --password-file ~/pw.txt
+rm -f ~/pw.txt
+```
+
+- 过程：`checkm8` → `PongoOS` → 恢复系统 ramdisk → 缩容为 `iPadOS 22 GB · Minimal Alpine 10 GB` → 按提示再次进入 DFU → 写入 Minimal Alpine（约 1 分钟）。
+- 安装完成后会自动启动 Alpine，可通过 USB 直接登录：
+  ```bash
+  ssh ipad
+  ```
+  默认用户名为 **`tablet`**。
+
+### 3.3 常见坑：首次缩容提示 `can spare 0 GB`
+部分设备存在**两个**旧系统升级留下的 APFS 快照，而 Orchard 每次运行只会删除一个快照并重启退出：
+1. 若重启时出现苹果标志闪烁循环，保持插线同时按住 **电源键 + Home 键**，黑屏瞬间松开电源键、死按 Home 键 10～15 秒即可稳住并切回 DFU；
+2. **重新执行一次完全相同的 `orchard install` 命令**，删掉第二个快照后即可正常释放出 20+ GB 可缩容空间并完成安装。
+
+---
+
+## 4. 在 iPad Alpine 中启用 Wi-Fi
+
+Apple A7 的 BCM43241 无线芯片走 **HSIC USB** 总线，默认镜像启动后不会自动加载 `apple_a7_wlan` 驱动。
+
+在 iPad 上先手动拉起 `wlan0`：
+
+```sh
+doas /usr/lib/orchard/a7-wifi-start
+```
+
+然后使用 `iwctl` 连接你的 Wi-Fi：
+
+```sh
+iwctl station wlan0 scan
+iwctl station wlan0 get-networks
+iwctl --passphrase '<WIFI_PASSWORD>' station wlan0 connect '<WIFI_SSID>'
+iwctl station wlan0 show
+```
+
+确认拿到局域网 IP 后，将本仓库的 `openrc/orchard-a7-wifi` 部署到 `/etc/init.d/orchard-a7-wifi` 并设为开机自启：
+
+```sh
+doas chmod +x /etc/init.d/orchard-a7-wifi
+doas rc-update add orchard-a7-wifi default
+```
+
+*(此时即可拔掉数据线，将 iPad 接入墙插充电头，并通过 Wi-Fi IP 直接 SSH 管理：`ssh tablet@<IPAD_IP>`。)*
+
+---
+
+## 5. 安装依赖与部署监控屏
+
+### 5.1 配置 DNS（如 `apk` 提示 DNS 临时错误）
+```sh
+cat /etc/resolv.conf
+# 若为空或无 nameserver，可写入公共 DNS：
+printf 'nameserver 223.5.5.5\nnameserver 114.114.114.114\n' | doas tee /etc/resolv.conf
+```
+
+### 5.2 安装图形与字体依赖
+```sh
+doas /sbin/apk add --no-cache \
+  -X https://dl-cdn.alpinelinux.org/alpine/v3.24/main \
+  -X https://dl-cdn.alpinelinux.org/alpine/v3.24/community \
+  py3-pillow py3-numpy font-wqy-zenhei font-dejavu
+```
+*(国内网络也可替换为 `https://mirrors.tuna.tsinghua.edu.cn/alpine/v3.24/...` 并加 `--repositories-file /dev/null` 跳过较慢的源。)*
+
+### 5.3 部署本仓库文件并启用自启服务
+在 Windows 主机运行（需先配置 SSH 免密公钥到 iPad）：
+
+```powershell
+.\scripts\deploy.ps1 -HostName <IPAD_IP> -User tablet -UpdateServices
+```
+
+在 iPad 上首次启用服务并停用默认虚拟键盘 `orchard-keyboard`：
+
+```sh
+doas rc-service orchard-keyboard stop
+doas rc-update del orchard-keyboard default 2>/dev/null || true
+doas rc-update add battery-limit default
+doas rc-update add ipad-dash default
+doas rc-service battery-limit start
+doas rc-service ipad-dash restart
+```
+
+> 说明：
+> - `battery-limit`：将硬件充电阈值设为 **70% 恢复 → 80% 停充**，适合长期插电保护电池。
+> - `ipad-dash`：运行 `/opt/ipad-dash/dash.py`，日志位于 `/var/log/ipad-dash.log`。
+> - Alpine 上 `doas` 非交互执行需要伪终端（`scripts/deploy.ps1` 已自动通过 Python `pty` 处理）。
+
+---
+
+## 6. 断电重启后如何重新进入 Alpine
+
+受限于 `checkm8` 硬件漏洞的临时内存引导特性，iPad **彻底关机或断电重启后**会默认回到原 iPadOS。
+
+重新进入 Alpine 的方法：
+1. 用 USB-A 线将 iPad 连回 Ubuntu 启动盘电脑；
+2. 终端执行：
+   ```bash
+   orchard launch
+   ```
+3. 按提示进一次 DFU 模式，即可重新启动已安装的 Minimal Alpine（Wi-Fi、电池保护、监控屏均自动启动，数据完整保留）。
