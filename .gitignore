@@ -4,5 +4,6 @@ __pycache__/
 *.tmp
 .env
 config/config.json
+logs/
 .DS_Store
 Thumbs.db
