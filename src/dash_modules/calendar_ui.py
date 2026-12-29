@@ -114,12 +114,13 @@ class CalendarDayCell(QWidget):
         else:
             num_color = QColor(t.text)
 
-        fn = QFont("DejaVu Sans Mono", 25)
+        fn = QFont("DejaVu Sans Mono")
+        fn.setPixelSize(52)
         fn.setBold(True)
         p.setFont(fn)
         p.setPen(num_color)
-        num_rect = QRectF(14, 12, self.width() - 28, self.height() * 0.50)
-        p.drawText(num_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, str(self.day_date.day))
+        num_rect = QRectF(8, 22, self.width() - 16, self.height() * 0.50)
+        p.drawText(num_rect, Qt.AlignmentFlag.AlignCenter, str(self.day_date.day))
 
         # Top-right badge: 休 / 班
         badge = self.info.get("badge", "")
@@ -131,20 +132,19 @@ class CalendarDayCell(QWidget):
             bf.setAlpha(38)
             p.setBrush(bf)
             p.setPen(QPen(bc, 1.4))
-            p.drawRoundedRect(QRectF(bx, by, 36, 30), 8, 8)
-            fb = QFont("WenQuanYi Zen Hei", 13)
+            p.drawRoundedRect(QRectF(bx, by, 40, 30), 8, 8)
+            fb = QFont("WenQuanYi Zen Hei")
+            fb.setPixelSize(19)
             fb.setBold(True)
             p.setFont(fb)
             p.setPen(bc)
-            p.drawText(QRectF(bx, by, 36, 30), Qt.AlignmentFlag.AlignCenter, badge)
+            p.drawText(QRectF(bx, by, 40, 30), Qt.AlignmentFlag.AlignCenter, badge)
 
-        # Todo due indicator dot(s) in top-right next to badge or corner
+        # Todo due indicator dot in top-left corner
         if self.todo_count > 0:
-            dx = self.width() - (68 if (badge and self.in_month) else 28)
-            dy = 19
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(t.purple))
-            p.drawEllipse(QRectF(dx, dy, 13, 13))
+            p.drawEllipse(QRectF(14, 16, 14, 14))
 
         # Subtitle: holiday > solar term > lunar day
         sub = self.info.get("subtitle", "")
@@ -165,12 +165,13 @@ class CalendarDayCell(QWidget):
             else:
                 sc = QColor(t.muted)
                 bold = False
-            fs = QFont("WenQuanYi Zen Hei", 15)
+            fs = QFont("WenQuanYi Zen Hei")
+            fs.setPixelSize(24)
             fs.setBold(bold)
             p.setFont(fs)
             p.setPen(sc)
-            sub_rect = QRectF(10, self.height() - 40, self.width() - 20, 30)
-            p.drawText(sub_rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, sub)
+            sub_rect = QRectF(6, self.height() - 48, self.width() - 12, 36)
+            p.drawText(sub_rect, Qt.AlignmentFlag.AlignCenter, sub)
 
 
 class CalendarOverlay(QFrame):
@@ -254,7 +255,7 @@ class CalendarOverlay(QFrame):
         wk_row = QHBoxLayout()
         wk_row.setSpacing(10)
         for idx, name in enumerate(("周一", "周二", "周三", "周四", "周五", "周六", "周日")):
-            wk_row.addWidget(self._mk_lbl(name, 26, "amber" if idx >= 5 else "muted", bold=True, center=True), 1)
+            wk_row.addWidget(self._mk_lbl(name, 30, "amber" if idx >= 5 else "muted", bold=True, center=True), 1)
         gl.addLayout(wk_row)
 
         grid = QGridLayout()
@@ -289,16 +290,16 @@ class CalendarOverlay(QFrame):
         h_top.addWidget(self.hero_pill)
         hl.addLayout(h_top)
 
-        self.hero_day_lbl = self._mk_lbl("", 108, "sky", bold=True, mono=True)
+        self.hero_day_lbl = self._mk_lbl("", 116, "sky", bold=True, mono=True)
         hl.addWidget(self.hero_day_lbl)
 
-        self.hero_week_lbl = self._mk_lbl("", 30, "text", bold=True)
+        self.hero_week_lbl = self._mk_lbl("", 34, "text", bold=True)
         hl.addWidget(self.hero_week_lbl)
 
-        self.hero_lunar_lbl = self._mk_lbl("", 28, "amber", bold=True)
+        self.hero_lunar_lbl = self._mk_lbl("", 32, "amber", bold=True)
         hl.addWidget(self.hero_lunar_lbl)
 
-        self.hero_tag_lbl = self._mk_lbl("", 24, "green", bold=True)
+        self.hero_tag_lbl = self._mk_lbl("", 26, "green", bold=True)
         hl.addWidget(self.hero_tag_lbl)
         side.addWidget(hero_card, 4)
 
@@ -308,8 +309,8 @@ class CalendarOverlay(QFrame):
         tl = QVBoxLayout(todo_card)
         tl.setContentsMargins(26, 20, 26, 20)
         tl.setSpacing(10)
-        tl.addWidget(self._mk_lbl("当日截止待办", 28, "text", bold=True))
-        self.todo_body_lbl = self._mk_lbl("当日无截止待办", 24, "muted")
+        tl.addWidget(self._mk_lbl("当日截止待办", 30, "text", bold=True))
+        self.todo_body_lbl = self._mk_lbl("当日无截止待办", 26, "muted")
         self.todo_body_lbl.setWordWrap(True)
         tl.addWidget(self.todo_body_lbl, 1)
         side.addWidget(todo_card, 2)
@@ -320,14 +321,14 @@ class CalendarOverlay(QFrame):
         fcl = QVBoxLayout(hol_card)
         fcl.setContentsMargins(26, 20, 26, 22)
         fcl.setSpacing(12)
-        fcl.addWidget(self._mk_lbl("近期节日倒计时", 28, "text", bold=True))
+        fcl.addWidget(self._mk_lbl("近期节日倒计时", 30, "text", bold=True))
         self.hol_rows = []
         for _ in range(4):
             row = QHBoxLayout()
             row.setSpacing(10)
-            name_l = self._mk_lbl("", 26, "text", bold=True)
-            date_l = self._mk_lbl("", 22, "muted", mono=True)
-            days_l = self._mk_lbl("", 26, "sky", bold=True, mono=True)
+            name_l = self._mk_lbl("", 28, "text", bold=True)
+            date_l = self._mk_lbl("", 24, "muted", mono=True)
+            days_l = self._mk_lbl("", 28, "sky", bold=True, mono=True)
             row.addWidget(name_l, 1)
             row.addWidget(date_l)
             row.addSpacing(8)
