@@ -22,6 +22,9 @@ ssh -o StrictHostKeyChecking=no $Target "rm -rf /home/$User/dash-deploy && mkdir
 $dashContent = (Get-Content -Raw -Encoding UTF8 "$RepoRoot\src\dash_qt.py").Replace("`r`n", "`n")
 $dashContent | ssh -o StrictHostKeyChecking=no $Target "tr -d '\r' > /home/$User/dash-deploy/dash_qt.py"
 
+$wdContent = (Get-Content -Raw -Encoding UTF8 "$RepoRoot\src\dash_watchdog.py").Replace("`r`n", "`n")
+$wdContent | ssh -o StrictHostKeyChecking=no $Target "tr -d '\r' > /home/$User/dash-deploy/dash_watchdog.py"
+
 Get-ChildItem -Path "$RepoRoot\src\dash_modules" -Filter "*.py" | ForEach-Object {
     Write-Host "    -> dash_modules/$($_.Name)"
     $modContent = (Get-Content -Raw -Encoding UTF8 $_.FullName).Replace("`r`n", "`n")
@@ -30,8 +33,9 @@ Get-ChildItem -Path "$RepoRoot\src\dash_modules" -Filter "*.py" | ForEach-Object
 
 $installCmd = "mkdir -p /opt/ipad-dash/dash_modules && " +
     "cp -f /home/$User/dash-deploy/dash_qt.py /opt/ipad-dash/dash_qt.py && " +
+    "cp -f /home/$User/dash-deploy/dash_watchdog.py /opt/ipad-dash/dash_watchdog.py && " +
     "cp -f /home/$User/dash-deploy/dash_modules/*.py /opt/ipad-dash/dash_modules/ && " +
-    "chmod +x /opt/ipad-dash/dash_qt.py && " +
+    "chmod +x /opt/ipad-dash/dash_qt.py /opt/ipad-dash/dash_watchdog.py && " +
     "rm -rf /home/$User/dash-deploy && rc-service ipad-dash restart"
 
 if ($UpdateServices) {
@@ -42,8 +46,9 @@ if ($UpdateServices) {
     }
     $installCmd = 'mkdir -p /opt/ipad-dash/dash_modules && ' +
         'cp -f /home/' + $User + '/dash-deploy/dash_qt.py /opt/ipad-dash/dash_qt.py && ' +
+        'cp -f /home/' + $User + '/dash-deploy/dash_watchdog.py /opt/ipad-dash/dash_watchdog.py && ' +
         'cp -f /home/' + $User + '/dash-deploy/dash_modules/*.py /opt/ipad-dash/dash_modules/ && ' +
-        'chmod +x /opt/ipad-dash/dash_qt.py && ' +
+        'chmod +x /opt/ipad-dash/dash_qt.py /opt/ipad-dash/dash_watchdog.py && ' +
         'for s in ipad-dash orchard-a7-wifi battery-limit; do cp -f "/home/' + $User + '/dash-deploy/$s" "/etc/init.d/$s" && chmod +x "/etc/init.d/$s"; done && ' +
         'rm -rf /home/' + $User + '/dash-deploy && rc-service ipad-dash restart'
 }

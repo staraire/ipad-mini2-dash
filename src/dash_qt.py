@@ -61,6 +61,8 @@ try:
 except Exception:
     qta = None
 
+from dash_modules.calendar_ui import CalendarOverlay
+from dash_modules.holidays import lunar_full_text, next_major_countdown
 from dash_modules.http_api import (
     AI_CACHE_FILE,
     DashApiBridge,
@@ -662,6 +664,8 @@ class DashboardWindow(QWidget):
                 widget.apply_theme(theme)
         self.theme_btn.setText(theme.title)
         self.theme_btn.setIcon(swatch_icon(theme))
+        if hasattr(self, "calendar_overlay"):
+            self.calendar_overlay.apply_theme(theme)
         if qta:
             try:
                 self.gear_btn.setIcon(qta.icon("fa5s.cog", color=theme.text))
@@ -723,12 +727,19 @@ class DashboardWindow(QWidget):
         card.clicked.connect(lambda: self.open_overlay("calendar"))
         layout = card_layout(card)
         date_row = QHBoxLayout()
-        self.date_lbl = make_label("", 44, bold=True)
+        date_row.setSpacing(14)
+        self.date_lbl = make_label("", 42, bold=True)
+        self.holiday_pill = QLabel()
         self.weekday_lbl = QLabel()
         self.weekday_lbl.setObjectName("Weekday")
-        date_row.addWidget(self.date_lbl, 1)
+        date_row.addWidget(self.date_lbl)
+        date_row.addWidget(self.holiday_pill)
+        date_row.addStretch(1)
         date_row.addWidget(self.weekday_lbl)
         layout.addLayout(date_row)
+
+        self.lunar_lbl = make_label("", 26, "amber", bold=True)
+        layout.addWidget(self.lunar_lbl)
 
         clock = QHBoxLayout()
         clock.setSpacing(0)
@@ -952,166 +963,19 @@ class DashboardWindow(QWidget):
         self._build_calendar_overlay()
 
     def _build_calendar_overlay(self):
-        ov, layout, header, self.cal_title_lbl = self._make_overlay_shell("日历", "sky")
-        prev_btn = QPushButton("‹ 上月")
-        prev_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        prev_btn.clicked.connect(lambda: self._shift_cal_month(-1))
-        today_btn = QPushButton("今天")
-        today_btn.setObjectName("ActionBtn")
-        today_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        today_btn.clicked.connect(self._cal_go_today)
-        next_btn = QPushButton("下月 ›")
-        next_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        next_btn.clicked.connect(lambda: self._shift_cal_month(1))
-        for b in (prev_btn, today_btn, next_btn):
-            header.addWidget(b)
-
-        cal_card = QFrame()
-        cal_card.setObjectName("Card")
-        cl = card_layout(cal_card)
-        cl.setSpacing(14)
-
-        wk_row = QHBoxLayout()
-        wk_row.setSpacing(12)
-        for idx, name in enumerate(("周一", "周二", "周三", "周四", "周五", "周六", "周日")):
-            tone = "amber" if idx >= 5 else "muted"
-            wk_row.addWidget(make_label(name, 30, tone, bold=True, center=True), 1)
-        cl.addLayout(wk_row)
-
-        grid = QGridLayout()
-        grid.setSpacing(12)
-        self.cal_day_btns = []
-        self.cal_cell_dates = [None] * 42
-        for i in range(42):
-            btn = QPushButton("")
-            btn.setObjectName("CalDay")
-            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            btn.clicked.connect(lambda checked=False, idx=i: self._select_cal_cell(idx))
-            grid.addWidget(btn, i // 7, i % 7)
-            self.cal_day_btns.append(btn)
-        for r in range(6):
-            grid.setRowStretch(r, 1)
-        for c in range(7):
-            grid.setColumnStretch(c, 1)
-        cl.addLayout(grid, 1)
-        layout.addWidget(cal_card, 1)
-
-        info_card = QFrame()
-        info_card.setObjectName("Card")
-        il = card_layout(info_card)
-        il.setSpacing(12)
-        i_top = QHBoxLayout()
-        self.cal_sel_title = make_label("", 34, bold=True)
-        self.cal_sel_pill = QLabel()
-        i_top.addWidget(self.cal_sel_title, 1)
-        i_top.addWidget(self.cal_sel_pill)
-        il.addLayout(i_top)
-        self.cal_sel_tasks = make_label("", 28, "muted")
-        self.cal_sel_tasks.setWordWrap(True)
-        il.addWidget(self.cal_sel_tasks)
-        layout.addWidget(info_card)
-
-        self.calendar_overlay = ov
-
-    def _local_today(self):
-        return datetime.now(timezone(timedelta(hours=self._tz_offset()))).date()
-
-    def _shift_cal_month(self, delta: int):
-        m = self.cal_month + delta
-        y = self.cal_year
-        if m < 1:
-            m = 12
-            y -= 1
-        elif m > 12:
-            m = 1
-            y += 1
-        self.cal_year, self.cal_month = y, m
-        self._render_calendar_overlay()
+        self.calendar_overlay = CalendarOverlay(
+            self.theme,
+            tz_getter=self._tz_offset,
+            todos_getter=lambda: self.todo_snapshot,
+            parent=self,
+        )
+        self.calendar_overlay.back_requested.connect(self.close_overlay)
 
     def _cal_go_today(self):
-        today = self._local_today()
-        self.cal_year, self.cal_month, self.cal_selected = today.year, today.month, today
-        self._render_calendar_overlay()
-
-    def _select_cal_cell(self, idx: int):
-        d = self.cal_cell_dates[idx]
-        if d is None:
-            return
-        self.cal_selected = d
-        self.cal_year, self.cal_month = d.year, d.month
-        self._render_calendar_overlay()
-
-    def _due_todos_map(self):
-        by_due = {}
-        for item in self.todo_snapshot.get("journal_items") or []:
-            if item.get("done"):
-                continue
-            due = item.get("due")
-            if due:
-                by_due.setdefault(due, []).append(item)
-        return by_due
+        self.calendar_overlay.go_today()
 
     def _render_calendar_overlay(self):
-        today = self._local_today()
-        self.cal_title_lbl.setText(f"日历 · {self.cal_year}年{self.cal_month}月")
-        cal = calendar.Calendar(firstweekday=0)
-        days = list(cal.itermonthdates(self.cal_year, self.cal_month))
-        if len(days) < 42:
-            last = days[-1]
-            for offset in range(1, 42 - len(days) + 1):
-                days.append(last + timedelta(days=offset))
-        days = days[:42]
-
-        by_due = self._due_todos_map()
-        for i, d in enumerate(days):
-            self.cal_cell_dates[i] = d
-            btn = self.cal_day_btns[i]
-            in_month = (d.month == self.cal_month and d.year == self.cal_year)
-            iso = d.isoformat()
-            due_cnt = len(by_due.get(iso) or [])
-            label = f"{d.day}\n• {due_cnt}" if due_cnt else str(d.day)
-            btn.setText(label)
-
-            is_today = (d == today)
-            is_sel = (d == self.cal_selected)
-            if is_today and is_sel:
-                obj = "CalDayTodaySelected"
-            elif is_today:
-                obj = "CalDayToday"
-            elif is_sel:
-                obj = "CalDaySelected"
-            elif not in_month:
-                obj = "CalDayMuted"
-            elif d.weekday() >= 5:
-                obj = "CalDayWeekend"
-            else:
-                obj = "CalDay"
-            if btn.objectName() != obj:
-                btn.setObjectName(obj)
-                btn.style().unpolish(btn)
-                btn.style().polish(btn)
-
-        sel = self.cal_selected
-        wk_num = sel.isocalendar()[1]
-        self.cal_sel_title.setText(
-            f"{sel.year}年{sel.month}月{sel.day}日 · {WEEKDAYS_CN[sel.weekday()]} · 第{wk_num}周"
-        )
-        diff = (sel - today).days
-        if diff == 0:
-            set_pill_style(self.cal_sel_pill, "今天", "PillOnline")
-        elif diff > 0:
-            set_pill_style(self.cal_sel_pill, f"{diff} 天后", "BadgePill")
-        else:
-            set_pill_style(self.cal_sel_pill, f"{-diff} 天前", "PillOffline")
-
-        due_items = by_due.get(sel.isoformat()) or []
-        if due_items:
-            summary = "   ·   ".join(item["title"] for item in due_items[:3])
-            if len(due_items) > 3:
-                summary += f"   …（共 {len(due_items)} 项）"
-            self.cal_sel_tasks.setText(f"截止待办：{summary}")
-        else:
-            self.cal_sel_tasks.setText("当日无截止待办")
+        self.calendar_overlay.render()
 
     def _build_todo_overlay(self):
         ov, layout, header, _ = self._make_overlay_shell("待办事项", "sky")
@@ -2278,8 +2142,29 @@ class DashboardWindow(QWidget):
         self.ss_lbl.setText(now.strftime("%S"))
         self.date_lbl.setText(f"{now.year}年{now.month}月{now.day}日")
         self.weekday_lbl.setText(WEEKDAYS_CN[now.weekday()])
+        d = now.date()
+        self.lunar_lbl.setText(lunar_full_text(d))
+        hol_name, days_away = next_major_countdown(d)
+        if days_away == 0:
+            set_pill_style(self.holiday_pill, f"{hol_name}快乐", "PillOnline")
+        elif days_away <= 7:
+            set_pill_style(self.holiday_pill, f"距{hol_name} {days_away}天", "PillCached")
+        else:
+            set_pill_style(self.holiday_pill, f"距{hol_name} {days_away}天", "BadgePill")
+
+    def _write_heartbeat(self):
+        if DESKTOP_MODE:
+            return
+        try:
+            tmp = "/run/ipad-dash.heartbeat.tmp"
+            with open(tmp, "w") as f:
+                f.write(f"{time.time():.0f}\n")
+            os.replace(tmp, "/run/ipad-dash.heartbeat")
+        except OSError:
+            pass
 
     def update_stats(self):
+        self._write_heartbeat()
         self.sampler.tick()
         bat_cap, bat_status, bat_temp, _, _, _, bat_online = get_battery_info()
         ram_pct, ram_used, _ = get_mem_info()

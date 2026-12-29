@@ -2,7 +2,7 @@
 name="ipad-dash"
 description="iPad mini 2 Dark Bento Dashboard (PyQt6 linuxfb)"
 command="/usr/bin/python3"
-command_args="/opt/ipad-dash/dash_qt.py"
+command_args="/opt/ipad-dash/dash_watchdog.py"
 command_background="yes"
 pidfile="/run/ipad-dash.pid"
 output_log="/var/log/ipad-dash.log"
