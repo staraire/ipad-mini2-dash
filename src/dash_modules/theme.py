@@ -105,6 +105,7 @@ QLabel#Checked {{ background: {t.tint("green")}; border: 3px solid {t.green};
                   border-radius: 9px; color: {t.green}; font-weight: 700; }}
 {tones}
 {pills}
+QPushButton, QAbstractButton, QSlider {{ outline: none; }}
 QPushButton {{
     background: {t.card}; border: 2px solid {t.border}; border-radius: 18px;
     padding: 0 24px; min-height: 72px; font-size: 28px; font-weight: 600;

@@ -38,6 +38,7 @@ from PyQt6.QtCore import (
 )
 from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import (
+    QAbstractButton,
     QApplication,
     QFrame,
     QGraphicsScene,
@@ -1919,6 +1920,9 @@ def main():
     signal.signal(signal.SIGINT, lambda s, f: QApplication.quit())
     app = QApplication(sys.argv)
     win = DashboardWindow()
+    # Touch-only UI: drop keyboard focus so no focus rectangle (gray box) appears after taps.
+    for w in win.findChildren(QAbstractButton) + win.findChildren(QSlider):
+        w.setFocusPolicy(Qt.FocusPolicy.NoFocus)
     wf = WakeEventFilter(win)
     app.installEventFilter(wf)
     if DESKTOP_MODE:
