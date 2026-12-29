@@ -63,10 +63,10 @@ THEMES = {
                        "#27496b", "#162638", "#e6f2ff", "#8ab0cc", "#5b7b96",
                        "#38bdf8", "#ff6a00", "#22c55e", "#f59e0b", "#ef4444",
                        wallpaper="wandering_earth.jpg", card_alpha=208, style="ueg"),
-    "stardew": Theme("stardew", "星露谷", "#140d0a", "#2d1e15", "#22160f",
-                     "#a8662c", "#3f2a1d", "#fdecc8", "#d9b686", "#a88456",
-                     "#fbbf24", "#f472b6", "#4ade80", "#fb923c", "#f87171",
-                     wallpaper="stardew_valley.jpg", card_alpha=224, style="stardew"),
+    "stardew": Theme("stardew", "星露谷", "#1c120d", "#4b301d", "#3c2516",
+                     "#c47d3b", "#5e3e27", "#fff1d6", "#e6c699", "#bfa075",
+                     "#fbbf24", "#f9a8d4", "#4ade80", "#fb923c", "#f87171",
+                     wallpaper="stardew_valley.jpg", card_alpha=228, style="stardew"),
 }
 
 
@@ -107,7 +107,7 @@ def build_qss(theme):
             f"border-bottom: 4px solid #52280d; border-right: 4px solid #52280d; border-radius: 0px; }}"
         )
         topbar_qss = (
-            "QFrame#TopBar { background: rgba(45, 30, 21, 232); "
+            "QFrame#TopBar { background: rgba(75, 48, 29, 234); "
             "border-top: 4px solid #d98e46; border-left: 4px solid #d98e46; "
             "border-bottom: 4px solid #52280d; border-right: 4px solid #52280d; border-radius: 0px; }"
         )
