@@ -1,5 +1,7 @@
 # iPad mini 2 (j85) Orchard Linux 刷机与部署完整指南
 
+> **让 AI 全程引导刷机（你只需按进 DFU）**：请直接使用 [AI_RUNBOOK.md](./AI_RUNBOOK.md)，内含阶段 0～5 完整可执行命令、验收门禁、`--busy-cpu` 免拔插线、`usbmuxd`/`gvfs` 注意点、SSH 反向代理隧道及 `tmpfs`/`zram` 加固步骤。
+
 本文记录从零开始把一台 **iPad mini 2 Wi-Fi (`j85` / `iPad4,4`, Apple A7)** 刷入 **Orchard Linux (Minimal Alpine)** 并部署本仓库监控屏的完整步骤与踩坑总结。
 
 ---
