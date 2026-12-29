@@ -739,6 +739,7 @@ class DashboardWindow(QWidget):
         lunar_row.setSpacing(16)
         self.lunar_lbl = make_label("", 30, "muted", bold=True)
         self.holiday_pill = QLabel()
+        self.holiday_pill.setTextFormat(Qt.TextFormat.RichText)
         self.holiday_pill.setObjectName("HolidayUrgent")
         lunar_row.addWidget(self.lunar_lbl)
         lunar_row.addStretch(1)
@@ -2149,12 +2150,25 @@ class DashboardWindow(QWidget):
         d = now.date()
         self.lunar_lbl.setText(lunar_full_text(d))
         hol_name, days_away = next_major_countdown(d)
+        tc = self.theme.text
         if days_away == 0:
-            set_pill_style(self.holiday_pill, f"今日 · {hol_name}", "HolidayToday")
+            set_pill_style(
+                self.holiday_pill,
+                f"今日 <span style='font-size:38px;font-weight:800;color:{tc};'>【{hol_name}】</span> 快乐",
+                "HolidayToday",
+            )
         elif days_away <= 7:
-            set_pill_style(self.holiday_pill, f"距 {hol_name} 还有 {days_away} 天", "HolidayUrgent")
+            set_pill_style(
+                self.holiday_pill,
+                f"距 <span style='font-size:38px;font-weight:800;color:{tc};'>【{hol_name}】</span> 还有 <span style='font-size:36px;font-weight:800;'>{days_away}</span> 天",
+                "HolidayUrgent",
+            )
         else:
-            set_pill_style(self.holiday_pill, f"距 {hol_name} {days_away} 天", "HolidayNormal")
+            set_pill_style(
+                self.holiday_pill,
+                f"距 <span style='font-size:36px;font-weight:800;color:{tc};'>【{hol_name}】</span> <span style='font-size:34px;font-weight:800;'>{days_away}</span> 天",
+                "HolidayNormal",
+            )
 
     def _write_heartbeat(self):
         if DESKTOP_MODE:
