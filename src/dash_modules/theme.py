@@ -44,6 +44,18 @@ THEMES = {
     "daylight": Theme("daylight", "日光纸白", "#edf1f7", "#ffffff", "#f4f7fb",
                       "#cbd5e1", "#dce4ef", "#0f172a", "#475569", "#586981",
                       "#0284c7", "#7c3aed", "#047857", "#995000", "#be123c"),
+    "emerald": Theme("emerald", "翠竹森林", "#081410", "#10221c", "#0b1a15",
+                     "#2b4a3d", "#355e4d", "#edf9f2", "#afcabb", "#92b3a2",
+                     "#10b981", "#fbbf24", "#34d399", "#fde68a", "#fb8d91"),
+    "cyber": Theme("cyber", "赛博霓虹", "#0b0716", "#17112b", "#110c21",
+                   "#39285a", "#4b3772", "#f6f0ff", "#c6b7df", "#ac9cc9",
+                   "#22d3ee", "#a78bfa", "#4adea6", "#facc76", "#f472b6"),
+    "espresso": Theme("espresso", "焦糖拿铁", "#14100d", "#211a15", "#1a1511",
+                      "#4a372c", "#604838", "#f5efe6", "#d6beac", "#bfa695",
+                      "#f59e0b", "#fb923c", "#a3d18b", "#fcd38b", "#ff9891"),
+    "sakura": Theme("sakura", "樱花暖白", "#faf5f7", "#ffffff", "#fcf0f5",
+                    "#e4ccd8", "#eddce6", "#1e1624", "#57435a", "#6d536c",
+                    "#e11d48", "#7c3aed", "#047857", "#935106", "#ad1649"),
 }
 
 
@@ -101,9 +113,13 @@ QPushButton#GearBtn {{ padding: 0; font-size: 38px; }}
 QPushButton#CityBtn, QPushButton#TabBtn, QPushButton#SleepBtn, QPushButton#Swatch {{
     background: {t.inner};
 }}
-QPushButton#CityBtnActive, QPushButton#ActionBtn, QPushButton#DoneBtn, QPushButton#SwatchActive {{
+QPushButton#CityBtnActive, QPushButton#ActionBtn, QPushButton#DoneBtn {{
     background: {t.tint("sky", 10)}; color: {t.sky}; border-color: {t.sky};
 }}
+QPushButton#Swatch, QPushButton#SwatchActive {{ padding: 0 16px; border-width: 3px; }}
+QPushButton#SwatchActive {{ background: {t.tint("sky", 10)}; border-color: {t.sky}; }}
+QPushButton#Swatch:focus {{ border-color: {t.dim}; border-style: dashed; }}
+QPushButton#SwatchActive:focus {{ background: {t.tint("sky", 16)}; }}
 QPushButton#TabBtnActive {{
     background: {t.tint("purple")}; color: {t.purple}; border-color: {t.purple};
 }}

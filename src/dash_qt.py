@@ -1262,6 +1262,8 @@ class DashboardWindow(QWidget):
         section.addWidget(make_label("主题外观", 32, "sky", bold=True))
         swatches = QGridLayout()
         swatches.setSpacing(14)
+        swatches.setColumnStretch(0, 1)
+        swatches.setColumnStretch(1, 1)
         self.theme_buttons = {}
         for index, theme in enumerate(THEMES.values()):
             button = QPushButton(swatch_icon(theme), theme.title)
