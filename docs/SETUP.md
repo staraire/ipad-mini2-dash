@@ -185,10 +185,24 @@ doas rc-service ipad-dash restart
    - `/etc/fstab` 将 `/tmp`（`64M`）和 `/var/log`（`16M`）挂载到 `tmpfs` 内存盘；
    - 心跳、监控历史数据放内存或远程上报，避免高频写盘；
    - 不安装用不到的编译工具（如 `gcc`/`cmake`），保持磁盘剩余空间 ≥ `20%`。
-4. **禁用系统自动休眠**：仅控制屏幕背光开关，不启用系统 `suspend`（规避 A7 休眠唤醒期存储写入风险）。
-5. **70%–80% 限充实测复充**：开启后务必实测“到 80% 停充、掉到 70% 自动复充、机身温度 `< 35°C`”；正常关机或重启前先执行 `sync`。
-6. **底线预案**：若日后内置 NAND 再次出现 `ANS1 RTKit crashed`，停止将其作为 Linux 根盘，改用 Orchard 官方 USB 镜像模式：
+4. **内存与分区规格**：
+   - `32 GB` 维持 `22 GB iPadOS + 10 GB Alpine`（官方 Minimal Alpine 推荐 `4 GB`，`10 GB` 最稳）；
+   - 启用 `256 MiB` `zram`（优先 `lz4`，`vm.swappiness=100`），禁用 NAND swap。
+5. **禁用系统自动休眠**：仅控制屏幕背光开关，不启用系统 `suspend`（规避 A7 休眠唤醒期存储写入风险）。
+6. **70%–80% 限充实测复充**：开启后务必实测“到 80% 停充、掉到 70% 自动复充、机身温度 `< 35°C`”；正常关机或重启前先执行 `sync`。
+7. **底线预案**：若日后内置 NAND 再次出现 `ANS1 RTKit crashed`，停止将其作为 Linux 根盘，改用 Orchard 官方 USB 镜像模式：
    ```bash
    orchard install alpine --disk j85-alpine.img --ibss
    orchard launch --disk j85-alpine.img --ibss
    ```
+
+### 7.3 Linux 主机刷机排坑速查（2026-12-29 实测）
+- **免手动拔插线过 `checkra1n`**：在 `orchard install` / `launch` 命令中加入 **`--busy-cpu`**，可消除 A7 (`j85`) 在 Linux xHCI 上的 `checkm8` 时序抖动，**无需手动拔插 Lightning 线**即可一次过 `checkra1n` → `PongoOS`。
+- **`gvfs` 与 `usbmuxd` 配合**：刷机前停止抢占 USB 口的 `gvfs-gphoto2-volume-monitor`，但**务必保持 `usbmuxd` 运行**（进入苹果恢复 ramdisk 阶段需要 `/var/run/usbmuxd` 通信）。
+- **“脏 DFU” 报错**：若日志报 `Sanity check transfer failed (6e)`，说明设备仍停在上一轮失败的 DFU 会话里；长按 Home + 电源约 10 秒强制退出并重进**全新 DFU** 即可。
+- **国内网络 SSH 反向代理隧道**：Ubuntu 引导机直连 GitHub 超时时，无需在 U 盘或 iPad 装代理，直接从有代理的主力机 SSH 映射端口即可：
+  ```bash
+  ssh -R 17897:127.0.0.1:<本地代理端口> ubuntu@<L390_IP> \
+    "HTTPS_PROXY=http://127.0.0.1:17897 HTTP_PROXY=http://127.0.0.1:17897 ~/orchard-offline/orchard install ..."
+  ```
+- **实时围观日志**：在 Ubuntu 桌面终端执行 `tail -f ~/orchard-offline/install.log` 即可 0 延迟看进度。
