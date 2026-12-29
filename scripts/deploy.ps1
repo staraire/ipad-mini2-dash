@@ -16,11 +16,23 @@ if (-not $DoasPw) {
     finally { [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
 }
 
-Write-Host "==> Uploading src/dash_qt.py to $Target ..."
-$dashContent = (Get-Content -Raw -Encoding UTF8 "$RepoRoot\src\dash_qt.py").Replace("`r`n", "`n")
-$dashContent | ssh -o StrictHostKeyChecking=no $Target "mkdir -p /home/$User/dash-deploy && tr -d '\r' > /home/$User/dash-deploy/dash_qt.py"
+Write-Host "==> Uploading src/dash_qt.py and src/dash_modules/*.py to $Target ..."
+ssh -o StrictHostKeyChecking=no $Target "rm -rf /home/$User/dash-deploy && mkdir -p /home/$User/dash-deploy/dash_modules"
 
-$installCmd = "mkdir -p /opt/ipad-dash && cp -f /home/$User/dash-deploy/dash_qt.py /opt/ipad-dash/dash_qt.py && chmod +x /opt/ipad-dash/dash_qt.py && rm -rf /home/$User/dash-deploy && rc-service ipad-dash restart"
+$dashContent = (Get-Content -Raw -Encoding UTF8 "$RepoRoot\src\dash_qt.py").Replace("`r`n", "`n")
+$dashContent | ssh -o StrictHostKeyChecking=no $Target "tr -d '\r' > /home/$User/dash-deploy/dash_qt.py"
+
+Get-ChildItem -Path "$RepoRoot\src\dash_modules" -Filter "*.py" | ForEach-Object {
+    Write-Host "    -> dash_modules/$($_.Name)"
+    $modContent = (Get-Content -Raw -Encoding UTF8 $_.FullName).Replace("`r`n", "`n")
+    $modContent | ssh -o StrictHostKeyChecking=no $Target "tr -d '\r' > /home/$User/dash-deploy/dash_modules/$($_.Name)"
+}
+
+$installCmd = "mkdir -p /opt/ipad-dash/dash_modules && " +
+    "cp -f /home/$User/dash-deploy/dash_qt.py /opt/ipad-dash/dash_qt.py && " +
+    "cp -f /home/$User/dash-deploy/dash_modules/*.py /opt/ipad-dash/dash_modules/ && " +
+    "chmod +x /opt/ipad-dash/dash_qt.py && " +
+    "rm -rf /home/$User/dash-deploy && rc-service ipad-dash restart"
 
 if ($UpdateServices) {
     Write-Host "==> Uploading OpenRC services ..."
@@ -28,7 +40,10 @@ if ($UpdateServices) {
         $svcContent = (Get-Content -Raw -Encoding UTF8 "$RepoRoot\openrc\$svc").Replace("`r`n", "`n")
         $svcContent | ssh -o StrictHostKeyChecking=no $Target "tr -d '\r' > /home/$User/dash-deploy/$svc"
     }
-    $installCmd = 'mkdir -p /opt/ipad-dash && cp -f /home/' + $User + '/dash-deploy/dash_qt.py /opt/ipad-dash/dash_qt.py && chmod +x /opt/ipad-dash/dash_qt.py && ' +
+    $installCmd = 'mkdir -p /opt/ipad-dash/dash_modules && ' +
+        'cp -f /home/' + $User + '/dash-deploy/dash_qt.py /opt/ipad-dash/dash_qt.py && ' +
+        'cp -f /home/' + $User + '/dash-deploy/dash_modules/*.py /opt/ipad-dash/dash_modules/ && ' +
+        'chmod +x /opt/ipad-dash/dash_qt.py && ' +
         'for s in ipad-dash orchard-a7-wifi battery-limit; do cp -f "/home/' + $User + '/dash-deploy/$s" "/etc/init.d/$s" && chmod +x "/etc/init.d/$s"; done && ' +
         'rm -rf /home/' + $User + '/dash-deploy && rc-service ipad-dash restart'
 }

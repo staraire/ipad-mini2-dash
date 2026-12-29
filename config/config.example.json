@@ -8,7 +8,11 @@
   "charge_start": 70,
   "charge_end": 80,
   "tz_offset": 8,
+  "weather_city": "南通",
+  "weather_lat": 32.0147,
+  "weather_lon": 120.8943,
+  "ai_offline_timeout_sec": 900,
+  "api_port": 17832,
   "pc_monitor_url": "",
-  "weather_city": "",
   "custom_plugins": []
 }
