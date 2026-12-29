@@ -100,8 +100,18 @@ class CalendarDayCell(QWidget):
             border_w = 1.0
 
         style = getattr(t, "style", "bento")
-        p.setRenderHint(QPainter.RenderHint.Antialiasing, style != "stardew")
-        rad = 2.0 if style == "ueg" else (0.0 if style == "stardew" else 18.0)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        rad = 2.0 if style == "ueg" else (8.0 if style == "stardew" else 18.0)
+        if style == "stardew" and self.in_month and not (self.is_today or self.is_selected):
+            bg = QColor("#f1cf8e")
+            border_c = QColor("#9c5924")
+            border_w = 2.0
+        elif style == "stardew" and not self.in_month:
+            bg = QColor("#e8d3aa")
+            bg.setAlpha(180)
+            border_c = QColor("#b88a56")
+            border_c.setAlpha(120)
+            border_w = 1.2
         p.setBrush(bg)
         p.setPen(QPen(border_c, border_w))
         p.drawRoundedRect(r, rad, rad)

@@ -63,10 +63,10 @@ THEMES = {
                        "#27496b", "#162638", "#e6f2ff", "#8ab0cc", "#5b7b96",
                        "#38bdf8", "#ff6a00", "#22c55e", "#f59e0b", "#ef4444",
                        wallpaper="wandering_earth.jpg", card_alpha=208, style="ueg"),
-    "stardew": Theme("stardew", "星露谷", "#1c120d", "#4b301d", "#3c2516",
-                     "#c47d3b", "#5e3e27", "#fff1d6", "#e6c699", "#bfa075",
-                     "#fbbf24", "#f9a8d4", "#4ade80", "#fb923c", "#f87171",
-                     wallpaper="stardew_valley.jpg", card_alpha=228, style="stardew"),
+    "stardew": Theme("stardew", "星露谷", "#1f1722", "#f9e6ba", "#f1cf8e",
+                     "#9c5924", "#e3c188", "#3a1d0b", "#6b4423", "#8c5f36",
+                     "#c85a1c", "#c85a1c", "#2e7d32", "#d98628", "#c94a38",
+                     wallpaper="stardew_valley.jpg", card_alpha=246, style="stardew"),
 }
 
 
@@ -99,21 +99,19 @@ def build_qss(theme):
         topbar_qss = f"QFrame#TopBar {{ background: {hex_rgba(t.card, 200)}; border: 1px solid {t.border}; border-radius: 3px; }}"
         btn_extra = "border-width: 2px;"
     elif t.style == "stardew":
-        card_rad, sub_rad, btn_rad, pill_rad = 0, 0, 0, 0
+        card_rad, sub_rad, btn_rad, pill_rad = 10, 10, 8, 8
         home_card_qss = "QFrame#Card, QFrame#CardAlt { background: transparent; border: none; }"
         overlay_card_qss = (
             f"QFrame#DetailOverlay QFrame#Card, QFrame#DetailOverlay QFrame#CardAlt {{ "
-            f"background: {t.card}; border-top: 4px solid #d98e46; border-left: 4px solid #d98e46; "
-            f"border-bottom: 4px solid #52280d; border-right: 4px solid #52280d; border-radius: 0px; }}"
+            f"background: {t.card}; border: 4px solid {t.border}; border-radius: 10px; }}"
         )
         topbar_qss = (
-            "QFrame#TopBar { background: rgba(75, 48, 29, 234); "
-            "border-top: 4px solid #d98e46; border-left: 4px solid #d98e46; "
-            "border-bottom: 4px solid #52280d; border-right: 4px solid #52280d; border-radius: 0px; }"
+            "QFrame#TopBar { background: rgba(107, 66, 38, 238); "
+            "border: 3px solid #3b1c0a; border-radius: 6px; }"
         )
         btn_extra = (
-            "border-top: 3px solid #d98e46; border-left: 3px solid #d98e46; "
-            "border-bottom: 3px solid #52280d; border-right: 3px solid #52280d;"
+            "border-top: 2px solid #d49048; border-left: 2px solid #d49048; "
+            "border-bottom: 2px solid #4a240c; border-right: 2px solid #4a240c;"
         )
     else:
         card_rad, sub_rad, btn_rad, pill_rad = 24, 18, 18, 19
@@ -123,6 +121,31 @@ def build_qss(theme):
         topbar_qss = "QFrame#TopBar { background: transparent; border: none; }"
         btn_extra = ""
     sub_bg = hex_rgba(t.inner, min(240, t.card_alpha)) if t.wallpaper else t.inner
+    stardew_overrides = ""
+    if t.style == "stardew":
+        stardew_overrides = """
+QFrame#TopBar QLabel#BadgePill {
+    background: #4a2913; color: #f7dca8; border: 2px solid #331908;
+    border-radius: 6px; padding: 6px 16px; font-size: 24px; font-weight: 700;
+}
+QFrame#TopBar QLabel[tone="muted"] { color: #f0d4a4; }
+QFrame#TopBar QPushButton {
+    background: #8c5226; color: #fff3d6; border-radius: 8px;
+    border-top: 2px solid #d49048; border-left: 2px solid #d49048;
+    border-bottom: 2px solid #4a240c; border-right: 2px solid #4a240c;
+}
+QFrame#TopBar QPushButton:pressed { background: #6b3b19; }
+QLabel#PillOnline { background: #2e7d32; color: #fff8e7; border: 1.5px solid #1b4d1e; border-radius: 8px; padding: 6px 18px; font-size: 25px; font-weight: 700; }
+QLabel#PillReserved { background: #ebd09b; color: #3a1d0b; border: 2px solid #9c5924; border-radius: 8px; padding: 6px 16px; font-size: 25px; font-weight: 700; }
+QLabel#BadgePill { background: #c85a1c; color: #fff8e7; border: 1.5px solid #7c330d; border-radius: 8px; padding: 6px 16px; font-size: 25px; font-weight: 700; }
+QLabel#Weekday { background: #e09c48; color: #3a1d0b; border: 2px solid #8c4d1e; border-radius: 8px; padding: 6px 20px; font-size: 32px; font-weight: 700; }
+QLabel#HolidayUrgent { background: #f3d598; color: #3a1d0b; border: 2.5px solid #8c4d1e; border-radius: 8px; padding: 6px 22px; font-size: 30px; font-weight: 700; }
+QFrame#SubCard { background: #f1cf8e; border: 2.5px solid #9c5924; border-radius: 10px; }
+QFrame#Drawer { background: #3a2212; border-left: 3px solid #9c5924; }
+QFrame#Drawer QLabel { color: #f7dca8; }
+QFrame#DrawerSection { background: #f9e6ba; border: 3px solid #9c5924; border-radius: 10px; }
+QFrame#DrawerSection QLabel { color: #3a1d0b; }
+"""
     tones = "".join(
         f'QLabel[tone="{role}"] {{ color: {getattr(t, role)}; }}\n'
         for role in ("muted", "dim", "sky", "purple", "green", "amber", "red")
@@ -212,6 +235,7 @@ QSlider::handle:horizontal {{
     background: {t.card}; border: 4px solid {t.sky}; width: 42px; height: 42px;
     margin: -16px 0; border-radius: 25px;
 }}
+{stardew_overrides}
 """
 
 

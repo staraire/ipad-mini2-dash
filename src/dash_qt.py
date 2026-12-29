@@ -819,7 +819,7 @@ class DashboardWindow(QWidget):
         return card
 
     def _weather_card(self):
-        card = ClickableCard(code="MET-02 // ENV")
+        card = ClickableCard(code="MET-02 // ENV", header_band=True)
         card.clicked.connect(lambda: self.open_overlay("weather"))
         layout = card_layout(card)
         header = QHBoxLayout()
@@ -874,7 +874,7 @@ class DashboardWindow(QWidget):
         return card
 
     def _ai_card(self):
-        card = ClickableCard(code="550W-03 // AI")
+        card = ClickableCard(code="550W-03 // AI", header_band=True)
         card.clicked.connect(lambda: self.open_overlay("ai"))
         layout = card_layout(card)
         header = QHBoxLayout()
@@ -917,7 +917,7 @@ class DashboardWindow(QWidget):
         return card
 
     def _todo_card(self):
-        card = ClickableCard(code="OPS-04 // TODO")
+        card = ClickableCard(code="OPS-04 // TODO", header_band=True)
         card.clicked.connect(lambda: self.open_overlay("todo"))
         layout = card_layout(card)
         header = QHBoxLayout()
@@ -956,7 +956,7 @@ class DashboardWindow(QWidget):
         return card
 
     def _device_card(self):
-        card = ClickableCard(code="SYS-05 // HW")
+        card = ClickableCard(code="SYS-05 // HW", header_band=True)
         card.clicked.connect(lambda: self.open_overlay("device"))
         layout = card_layout(card)
         header = QHBoxLayout()
