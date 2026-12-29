@@ -1883,8 +1883,8 @@ class DashboardWindow(QWidget):
                 set_pill_style(badge, item["due"][5:], "PillCached")
             else:
                 set_pill_style(badge, TODO_CATEGORY_LABELS[item["category"]], "BadgePill")
-            p_icon = item.get("priority_icon") or ""
-            raw_title = f"{p_icon} {item['title']}".strip() if p_icon else item["title"]
+            p_label = {1: "[急]", 2: "[高]"}.get(item.get("priority", 4), "")
+            raw_title = f"{p_label} {item['title']}".strip() if p_label else item["title"]
             text = " ".join(raw_title.split())
             width = row.parentWidget().width() - 56 - 16 - badge.sizeHint().width()
             if not is_project:
