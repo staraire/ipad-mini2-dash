@@ -163,3 +163,32 @@ doas rc-service ipad-dash restart
    orchard launch
    ```
 3. 按提示进一次 DFU 模式，即可重新启动已安装的 Minimal Alpine（Wi-Fi、电池保护、监控屏均自动启动，数据完整保留）。
+
+---
+
+## 7. A7 (j85) 闪存异常复盘与 24/7 加固注意点
+
+### 7.1 2026-12-29 故障复盘
+- **现象**：运行一晚后设备掉入恢复模式（`05ac:1281`），`auto-boot=true` 下 iPadOS 亮苹果标后仍退回恢复模式；`orchard launch --ibss` 在 `m1n1` 阶段报 `No GPT on this disk`。
+- **实测定位**：引导 RAM Linux（`hardware-check`）后确认电池健康且满电（`99%` / `4.226 V`），但读取 `/dev/asp0n1` 第 `0 / 1` 个 4K 块均报 `Input/output error`，读取第 `256` 个 4K 块（`sector 2048`）直接触发存储协处理器崩溃：
+  ```text
+  apple-asp 208040000.block: RTKit crashed; unable to recover without a reboot
+  apple-asp 208040000.block: I/O stuck: queue 1 tag 13 op 0, 4096 bytes at sector 2048, 1 busy tag(s)
+  ```
+- **修复结果**：在 Ubuntu 主机使用 `idevicerestore -e` 重刷官方签名 **`iPadOS 12.5.8 (16H88)`**，分区表重建、系统写入及校验 100% 通过，成功进入 `Hello` 界面。结论为 **32 GB NAND 物理完好，属 ANS1/FTL/分区逻辑状态异常**。
+
+### 7.2 后续 24/7 部署必守注意点
+1. **重装前先体检**：官方恢复后先正常重启 iPadOS，再用 RAM `hardware-check` 只读测试 `/dev/asp0n1` 的 `0 / 1 / 256 / 3906250 / 7812499` 号 4K 块，确认无 `I/O error` / `RTKit crashed`。
+2. **装完先验冷启动**：安装原版 Minimal Alpine 后先不装业务包，执行 `sync && doas poweroff`，连续测试 2～3 次 `orchard launch --ibss` 冷启动，确认 `m1n1` 识别 GPT 稳定。
+3. **最小化 NAND 写入**：
+   - 根分区挂载添加 `noatime`（**保留 `ext4 journal`**，不要关闭 journal）；
+   - `/etc/fstab` 将 `/tmp`（`64M`）和 `/var/log`（`16M`）挂载到 `tmpfs` 内存盘；
+   - 心跳、监控历史数据放内存或远程上报，避免高频写盘；
+   - 不安装用不到的编译工具（如 `gcc`/`cmake`），保持磁盘剩余空间 ≥ `20%`。
+4. **禁用系统自动休眠**：仅控制屏幕背光开关，不启用系统 `suspend`（规避 A7 休眠唤醒期存储写入风险）。
+5. **70%–80% 限充实测复充**：开启后务必实测“到 80% 停充、掉到 70% 自动复充、机身温度 `< 35°C`”；正常关机或重启前先执行 `sync`。
+6. **底线预案**：若日后内置 NAND 再次出现 `ANS1 RTKit crashed`，停止将其作为 Linux 根盘，改用 Orchard 官方 USB 镜像模式：
+   ```bash
+   orchard install alpine --disk j85-alpine.img --ibss
+   orchard launch --disk j85-alpine.img --ibss
+   ```
