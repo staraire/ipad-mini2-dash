@@ -18,19 +18,19 @@ if (-not $DoasPw) {
 
 Write-Host "==> Uploading src/dash_qt.py to $Target ..."
 $dashContent = (Get-Content -Raw -Encoding UTF8 "$RepoRoot\src\dash_qt.py").Replace("`r`n", "`n")
-$dashContent | ssh -o StrictHostKeyChecking=no $Target "mkdir -p /home/$User/dash-deploy && cat > /home/$User/dash-deploy/dash_qt.py"
+$dashContent | ssh -o StrictHostKeyChecking=no $Target "mkdir -p /home/$User/dash-deploy && tr -d '\r' > /home/$User/dash-deploy/dash_qt.py"
 
-$installCmd = "cp -f /home/$User/dash-deploy/dash_qt.py /opt/ipad-dash/dash_qt.py && chmod +x /opt/ipad-dash/dash_qt.py && rm -rf /home/$User/dash-deploy && rc-service ipad-dash restart"
+$installCmd = "mkdir -p /opt/ipad-dash && cp -f /home/$User/dash-deploy/dash_qt.py /opt/ipad-dash/dash_qt.py && chmod +x /opt/ipad-dash/dash_qt.py && rm -rf /home/$User/dash-deploy && rc-service ipad-dash restart"
 
 if ($UpdateServices) {
     Write-Host "==> Uploading OpenRC services ..."
     foreach ($svc in @("ipad-dash", "orchard-a7-wifi", "battery-limit")) {
         $svcContent = (Get-Content -Raw -Encoding UTF8 "$RepoRoot\openrc\$svc").Replace("`r`n", "`n")
-        $svcContent | ssh -o StrictHostKeyChecking=no $Target "cat > /home/$User/dash-deploy/$svc"
+        $svcContent | ssh -o StrictHostKeyChecking=no $Target "tr -d '\r' > /home/$User/dash-deploy/$svc"
     }
-    $installCmd = "cp -f /home/$User/dash-deploy/dash_qt.py /opt/ipad-dash/dash_qt.py && chmod +x /opt/ipad-dash/dash_qt.py && " +
-        "for s in ipad-dash orchard-a7-wifi battery-limit; do cp -f /home/$User/dash-deploy/`$s /etc/init.d/`$s && chmod +x /etc/init.d/`$s; done && " +
-        "rm -rf /home/$User/dash-deploy && rc-service ipad-dash restart"
+    $installCmd = 'mkdir -p /opt/ipad-dash && cp -f /home/' + $User + '/dash-deploy/dash_qt.py /opt/ipad-dash/dash_qt.py && chmod +x /opt/ipad-dash/dash_qt.py && ' +
+        'for s in ipad-dash orchard-a7-wifi battery-limit; do cp -f "/home/' + $User + '/dash-deploy/$s" "/etc/init.d/$s" && chmod +x "/etc/init.d/$s"; done && ' +
+        'rm -rf /home/' + $User + '/dash-deploy && rc-service ipad-dash restart'
 }
 
 Write-Host "==> Installing and restarting ipad-dash ..."
@@ -67,7 +67,7 @@ else:
 $b64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($py.Replace("`r`n", "`n")))
 $pwB64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($DoasPw))
 $cmdB64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($installCmd))
-ssh -o StrictHostKeyChecking=no $Target "echo $b64 | base64 -d | python3 - `$(echo $pwB64 | base64 -d) `$(echo $cmdB64 | base64 -d)"
+ssh -o StrictHostKeyChecking=no $Target "echo $b64 | base64 -d | python3 - `"`$(echo $pwB64 | base64 -d)`" `"`$(echo $cmdB64 | base64 -d)`""
 
 Write-Host "==> Done! Checking log tail ..."
 ssh -o StrictHostKeyChecking=no $Target "tail -n 10 /var/log/ipad-dash.log"

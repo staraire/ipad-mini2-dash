@@ -62,6 +62,7 @@ except Exception:
 BASE_DIR = "/opt/ipad-dash"
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
 BAT_DIR = "/sys/class/power_supply/battery"
+CHARGER_ONLINE_PATH = "/sys/class/power_supply/lightning/online"
 KEY_DEV = "/dev/input/event0"
 BL_DIRS = sorted(glob.glob("/sys/class/backlight/*"))
 BL_DIR = BL_DIRS[0] if BL_DIRS else None
@@ -264,6 +265,7 @@ def get_battery_info():
     temp_raw = read_text(os.path.join(BAT_DIR, "temp"), "")
     pwr_raw = read_text(os.path.join(BAT_DIR, "power_avg"), "")
     cyc = read_text(os.path.join(BAT_DIR, "cycle_count"), "--")
+    online = (read_text(CHARGER_ONLINE_PATH, "0") == "1")
     try:
         temp = f"{int(temp_raw) / 10.0:.1f}°C"
     except ValueError:
@@ -272,7 +274,7 @@ def get_battery_info():
         pwr = f"{abs(int(pwr_raw)) / 1e6:.2f}W"
     except ValueError:
         pwr = "--W"
-    return cap, status, temp, pwr, cyc
+    return cap, status, temp, pwr, cyc, online
 
 
 def get_mem_info():
@@ -364,25 +366,34 @@ class SystemSampler:
 
 
 class BatteryWidget(QWidget):
-    """Crisp iOS-style anti-aliased battery icon with compact percentage."""
+    """Crisp iOS-style anti-aliased battery icon with charging status pill and percentage."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.cap = 0
         self.charging = False
-        self.setFixedSize(166, 48)
+        self.online = False
+        self.setFixedSize(330, 50)
 
-    def set_state(self, cap_str, status):
+    def set_state(self, cap_str, status, online=False):
         try:
             self.cap = max(0, min(100, int(cap_str)))
         except ValueError:
             self.cap = 0
         self.charging = (status == "Charging")
+        self.online = bool(online)
         self.update()
 
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        if self.charging:
+            pill_text, pill_bg, pill_fg, pill_border = "充电中", QColor("#0f382a"), QColor(C_GREEN), QColor(C_GREEN)
+        elif self.online:
+            pill_text, pill_bg, pill_fg, pill_border = "已插电·未充", QColor("#142b42"), QColor(C_SKY), QColor(C_SKY)
+        else:
+            pill_text, pill_bg, pill_fg, pill_border = "未充电", QColor("#1e293b"), QColor(C_MUTED), QColor("#334155")
 
         if self.charging or self.cap >= 40:
             fill_c = QColor(C_GREEN)
@@ -391,15 +402,25 @@ class BatteryWidget(QWidget):
         else:
             fill_c = QColor(C_RED)
 
-        # Compact percentage text on left
+        # Charging status pill on left
+        p.setBrush(pill_bg)
+        p.setPen(QPen(pill_border, 1.8))
+        p.drawRoundedRect(QRectF(0, 7, 146, 36), 18, 18)
+        p.setPen(pill_fg)
+        fp = QFont("WenQuanYi Zen Hei", 15)
+        fp.setBold(True)
+        p.setFont(fp)
+        p.drawText(QRectF(0, 7, 146, 36), Qt.AlignmentFlag.AlignCenter, pill_text)
+
+        # Compact percentage text in middle
         p.setPen(fill_c)
         f = QFont("DejaVu Sans Mono", 18)
         f.setBold(True)
         p.setFont(f)
-        p.drawText(QRect(0, 0, 74, self.height()), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"{self.cap}%")
+        p.drawText(QRect(154, 0, 80, self.height()), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"{self.cap}%")
 
         # Battery shell on right
-        bx, by, bw, bh = 86, 8, 68, 32
+        bx, by, bw, bh = 246, 9, 68, 32
         p.setPen(QPen(QColor(C_MUTED), 2.5))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawRoundedRect(QRectF(bx, by, bw, bh), 7, 7)
@@ -1129,7 +1150,7 @@ class DashboardWindow(QWidget):
 
     def update_stats(self):
         self.sampler.tick()
-        bat_cap, bat_status, bat_temp, bat_pwr, bat_cyc = get_battery_info()
+        bat_cap, bat_status, bat_temp, bat_pwr, bat_cyc, bat_online = get_battery_info()
         ram_pct, ram_used, _ = get_mem_info()
         free_str = get_free_storage()
         up_str = get_uptime()
@@ -1141,8 +1162,8 @@ class DashboardWindow(QWidget):
             self.ip_label.setText(self.ip_str)
             self.apply_backlight()
 
-        self.bat_widget.set_state(bat_cap, bat_status)
-        sc = "充电中" if bat_status == "Charging" else ("已充满" if bat_status == "Full" else "未充电")
+        self.bat_widget.set_state(bat_cap, bat_status, bat_online)
+        sc = "充电中" if bat_status == "Charging" else ("已插电·未充" if bat_online else "未充电")
         self.power_lbl.setText(f"电源状态 · {sc} · {bat_pwr}")
         self.cycle_lbl.setText(f"循环 {bat_cyc} 次")
         self.bright_badge_lbl.setText(f"亮度 {self.config.get('brightness_pct', 55)}%")
