@@ -2150,23 +2150,24 @@ class DashboardWindow(QWidget):
         d = now.date()
         self.lunar_lbl.setText(lunar_full_text(d))
         hol_name, days_away = next_major_countdown(d)
-        tc = self.theme.text
+        hi_urgent = self.theme.red
+        hi_normal = self.theme.amber
         if days_away == 0:
             set_pill_style(
                 self.holiday_pill,
-                f"今日 <span style='font-size:38px;font-weight:800;color:{tc};'>【{hol_name}】</span> 快乐",
+                f"今日 <span style='font-size:38px;font-weight:800;color:{self.theme.text};'>{hol_name}</span> 快乐",
                 "HolidayToday",
             )
         elif days_away <= 7:
             set_pill_style(
                 self.holiday_pill,
-                f"距 <span style='font-size:38px;font-weight:800;color:{tc};'>【{hol_name}】</span> 还有 <span style='font-size:36px;font-weight:800;'>{days_away}</span> 天",
+                f"距 <span style='font-size:38px;font-weight:800;color:{hi_urgent};'>{hol_name}</span> 还有 <span style='font-size:36px;font-weight:800;color:{self.theme.text};'>{days_away}</span> 天",
                 "HolidayUrgent",
             )
         else:
             set_pill_style(
                 self.holiday_pill,
-                f"距 <span style='font-size:36px;font-weight:800;color:{tc};'>【{hol_name}】</span> <span style='font-size:34px;font-weight:800;'>{days_away}</span> 天",
+                f"距 <span style='font-size:36px;font-weight:800;color:{hi_normal};'>{hol_name}</span> <span style='font-size:34px;font-weight:800;color:{self.theme.text};'>{days_away}</span> 天",
                 "HolidayNormal",
             )
 
