@@ -124,6 +124,17 @@ QPushButton#SwatchActive:focus {{ background: {t.tint("sky", 16)}; }}
 QPushButton#TabBtnActive {{
     background: {t.tint("purple")}; color: {t.purple}; border-color: {t.purple};
 }}
+QPushButton#CalDay, QPushButton#CalDayMuted, QPushButton#CalDayWeekend,
+QPushButton#CalDayToday, QPushButton#CalDaySelected, QPushButton#CalDayTodaySelected {{
+    min-height: 0px; padding: 6px; border-radius: 18px; border-width: 2px;
+    font-family: {FONT_MONO}; font-size: 32px; font-weight: 700;
+}}
+QPushButton#CalDay {{ background: {t.inner}; color: {t.text}; border-color: {t.border}; }}
+QPushButton#CalDayMuted {{ background: {t.bg}; color: {t.dim}; border-color: transparent; font-weight: 500; }}
+QPushButton#CalDayWeekend {{ background: {t.inner}; color: {t.amber}; border-color: {t.border}; }}
+QPushButton#CalDayToday {{ background: {t.tint("sky", 12)}; color: {t.sky}; border-color: {t.sky}; }}
+QPushButton#CalDaySelected {{ background: {t.tint("purple", 12)}; color: {t.text}; border-color: {t.purple}; }}
+QPushButton#CalDayTodaySelected {{ background: {t.tint("sky", 18)}; color: {t.sky}; border-color: {t.purple}; }}
 QPushButton:pressed {{ border-color: {t.sky}; background: {t.track}; }}
 QFrame#Drawer {{ background: {t.bg}; border-left: 2px solid {t.border}; }}
 #Backdrop {{ background: rgba(0, 0, 0, 145); }}
