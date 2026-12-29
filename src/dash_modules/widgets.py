@@ -1,21 +1,28 @@
-"""Reusable PyQt6 custom-painted widgets for the 2K Dark Bento dashboard."""
+"""Reusable PyQt6 custom-painted widgets for the 2K Bento dashboard."""
 from PyQt6.QtCore import QPointF, QRect, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QPolygonF
 from PyQt6.QtWidgets import QCheckBox, QFrame, QWidget
 
-from .theme import (
-    C_AMBER,
-    C_BG,
-    C_DIM,
-    C_GREEN,
-    C_MUTED,
-    C_PURPLE,
-    C_RED,
-    C_SKY,
-    C_TEXT,
-    C_TRACK,
-    quota_color,
-)
+from .theme import get_theme, quota_role
+
+
+class Themed:
+    """Paint using semantic colors so switching palettes preserves widget data."""
+
+    theme = get_theme("midnight")
+
+    def apply_theme(self, theme):
+        self.theme = theme
+        self.update()
+
+
+def pixel_font(size, bold=False, mono=False):
+    font = QFont()
+    font.setFamilies(["DejaVu Sans Mono", "Consolas"] if mono else
+                     ["WenQuanYi Zen Hei", "Microsoft YaHei UI", "DejaVu Sans"])
+    font.setPixelSize(size)
+    font.setBold(bold)
+    return font
 
 
 class ClickableCard(QFrame):
@@ -31,6 +38,8 @@ class ClickableCard(QFrame):
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             self._press_pos = event.position()
+            event.accept()
+            return
         super().mousePressEvent(event)
 
     def mouseReleaseEvent(self, event):
@@ -44,7 +53,7 @@ class ClickableCard(QFrame):
         super().mouseReleaseEvent(event)
 
 
-class BatteryWidget(QWidget):
+class BatteryWidget(Themed, QWidget):
     """Crisp iOS-style anti-aliased battery icon with 3-state charging pill and percentage."""
 
     def __init__(self, parent=None):
@@ -52,7 +61,7 @@ class BatteryWidget(QWidget):
         self.cap = 0
         self.charging = False
         self.online = False
-        self.setFixedSize(330, 50)
+        self.setFixedSize(362, 56)
 
     def set_state(self, cap_str, status, online=False):
         try:
@@ -68,41 +77,39 @@ class BatteryWidget(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         if self.charging:
-            pill_text, pill_bg, pill_fg, pill_border = "充电中", QColor("#0f382a"), QColor(C_GREEN), QColor(C_GREEN)
+            pill_text, role = "充电中", "green"
         elif self.online:
-            pill_text, pill_bg, pill_fg, pill_border = "已插线未充", QColor("#142b42"), QColor(C_SKY), QColor(C_SKY)
+            pill_text, role = "已插线未充", "sky"
         else:
-            pill_text, pill_bg, pill_fg, pill_border = "未插线", QColor("#1e293b"), QColor(C_MUTED), QColor("#334155")
+            pill_text, role = "未插线", "muted"
+        pill_bg = QColor(self.theme.tint(role))
+        pill_fg = QColor(getattr(self.theme, role))
 
         if self.charging or self.cap >= 40:
-            fill_c = QColor(C_GREEN)
+            fill_c = QColor(self.theme.green)
         elif self.cap >= 20:
-            fill_c = QColor(C_AMBER)
+            fill_c = QColor(self.theme.amber)
         else:
-            fill_c = QColor(C_RED)
+            fill_c = QColor(self.theme.red)
 
         p.setBrush(pill_bg)
-        p.setPen(QPen(pill_border, 1.8))
-        p.drawRoundedRect(QRectF(0, 7, 146, 36), 18, 18)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawRoundedRect(QRectF(0, 4, 166, 48), 18, 18)
         p.setPen(pill_fg)
-        fp = QFont("WenQuanYi Zen Hei", 15)
-        fp.setBold(True)
-        p.setFont(fp)
-        p.drawText(QRectF(0, 7, 146, 36), Qt.AlignmentFlag.AlignCenter, pill_text)
+        p.setFont(pixel_font(26, True))
+        p.drawText(QRectF(0, 4, 166, 48), Qt.AlignmentFlag.AlignCenter, pill_text)
 
         p.setPen(fill_c)
-        f = QFont("DejaVu Sans Mono", 18)
-        f.setBold(True)
-        p.setFont(f)
-        p.drawText(QRect(154, 0, 80, self.height()), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"{self.cap}%")
+        p.setFont(pixel_font(30, True, True))
+        p.drawText(QRect(172, 0, 94, self.height()), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"{self.cap}%")
 
-        bx, by, bw, bh = 246, 9, 68, 32
-        p.setPen(QPen(QColor(C_MUTED), 2.5))
+        bx, by, bw, bh = 280, 12, 68, 32
+        p.setPen(QPen(QColor(self.theme.muted), 2.5))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawRoundedRect(QRectF(bx, by, bw, bh), 7, 7)
 
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(C_MUTED))
+        p.setBrush(QColor(self.theme.muted))
         p.drawRoundedRect(QRectF(bx + bw + 3, by + 9, 5, 14), 2.5, 2.5)
 
         pad = 4.5
@@ -122,17 +129,17 @@ class BatteryWidget(QWidget):
                 QPointF(cx + 6, cy - 1),
                 QPointF(cx + 1, cy - 1),
             ])
-            p.setBrush(QColor(C_BG))
+            p.setBrush(QColor(self.theme.bg))
             p.drawPolygon(bolt)
 
 
-class RingGauge(QWidget):
+class RingGauge(Themed, QWidget):
     """Smooth anti-aliased circular gauge widget."""
 
-    def __init__(self, label, color_hex, parent=None):
+    def __init__(self, label, role, parent=None):
         super().__init__(parent)
         self.label = label
-        self.color = QColor(color_hex)
+        self.role = role
         self.value = 0
         self.setMinimumSize(210, 210)
 
@@ -145,34 +152,31 @@ class RingGauge(QWidget):
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        side = min(self.width(), self.height()) - 28
+        side = min(self.width(), self.height()) * 0.88
         x = (self.width() - side) / 2.0
         y = (self.height() - side) / 2.0
         rect = QRectF(x, y, side, side)
         thick = max(16.0, side * 0.095)
 
-        track_pen = QPen(QColor(C_TRACK), thick, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+        track_pen = QPen(QColor(self.theme.track), thick, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
         p.setPen(track_pen)
         p.drawArc(rect, 0, 360 * 16)
 
         if self.value > 0:
-            val_pen = QPen(self.color, thick, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+            val_pen = QPen(QColor(getattr(self.theme, self.role)), thick, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
             p.setPen(val_pen)
             p.drawArc(rect, 90 * 16, -int(360 * 16 * (self.value / 100.0)))
 
-        p.setPen(QColor(C_TEXT))
-        fv = QFont("DejaVu Sans", 30)
-        fv.setBold(True)
-        p.setFont(fv)
+        p.setPen(QColor(self.theme.text))
+        p.setFont(pixel_font(42, True, True))
         p.drawText(QRectF(x, y + side * 0.24, side, side * 0.34), Qt.AlignmentFlag.AlignCenter, f"{self.value}%")
 
-        p.setPen(QColor(C_MUTED))
-        fl = QFont("DejaVu Sans", 17)
-        p.setFont(fl)
+        p.setPen(QColor(self.theme.muted))
+        p.setFont(pixel_font(28, True, True))
         p.drawText(QRectF(x, y + side * 0.56, side, side * 0.2), Qt.AlignmentFlag.AlignCenter, self.label)
 
 
-class SparklineWidget(QWidget):
+class SparklineWidget(Themed, QWidget):
     """Smooth anti-aliased trend line chart with gradient fill."""
 
     def __init__(self, parent=None):
@@ -192,7 +196,7 @@ class SparklineWidget(QWidget):
         pad_y = 14.0
         usable_h = max(10.0, h - pad_y * 2)
 
-        p.setPen(QPen(QColor("#202c44"), 1.5))
+        p.setPen(QPen(QColor(self.theme.border), 1.5))
         for frac in (0.0, 0.5, 1.0):
             gy = pad_y + usable_h * frac
             p.drawLine(QPointF(0, gy), QPointF(w, gy))
@@ -213,8 +217,11 @@ class SparklineWidget(QWidget):
         area.closeSubpath()
 
         grad = QLinearGradient(0, pad_y, 0, h - pad_y)
-        grad.setColorAt(0.0, QColor(56, 189, 248, 70))
-        grad.setColorAt(1.0, QColor(56, 189, 248, 6))
+        fill = QColor(self.theme.sky)
+        fill.setAlpha(70)
+        grad.setColorAt(0.0, fill)
+        fill.setAlpha(6)
+        grad.setColorAt(1.0, fill)
         p.setBrush(grad)
         p.setPen(Qt.PenStyle.NoPen)
         p.drawPath(area)
@@ -223,15 +230,15 @@ class SparklineWidget(QWidget):
         line.moveTo(pts[0])
         for pt in pts[1:]:
             line.lineTo(pt)
-        p.setPen(QPen(QColor(C_SKY), 4.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        p.setPen(QPen(QColor(self.theme.sky), 4.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(line)
 
 
-class StackedBarWidget(QWidget):
+class StackedBarWidget(Themed, QWidget):
     """4-segment horizontal bar: input (sky), output (purple), cache_read (green), cache_write (amber)."""
 
-    COLORS = (C_SKY, C_PURPLE, C_GREEN, C_AMBER)
+    ROLES = ("sky", "purple", "green", "amber")
 
     def __init__(self, height_px: int = 18, parent=None):
         super().__init__(parent)
@@ -257,7 +264,7 @@ class StackedBarWidget(QWidget):
         rad = h / 2.0
 
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(C_TRACK))
+        p.setBrush(QColor(self.theme.track))
         p.drawRoundedRect(QRectF(0, 0, w, h), rad, rad)
 
         total = sum(self.parts)
@@ -269,20 +276,21 @@ class StackedBarWidget(QWidget):
         p.setClipPath(clip)
 
         x = 0.0
-        for val, col in zip(self.parts, self.COLORS):
+        for val, col in zip(self.parts, self.ROLES):
             if val <= 0:
                 continue
             seg_w = w * (val / total)
-            p.setBrush(QColor(col))
+            p.setBrush(QColor(getattr(self.theme, col)))
             p.drawRect(QRectF(x, 0, seg_w + 0.5, h))
             x += seg_w
 
 
-class QuotaBarWidget(QWidget):
+class QuotaBarWidget(Themed, QWidget):
     """Sleek horizontal progress bar for remaining AI quota percentage (0..100 or None)."""
 
-    def __init__(self, height_px: int = 16, parent=None):
+    def __init__(self, height_px: int = 24, parent=None, *, role=None):
         super().__init__(parent)
+        self.role = role
         self.pct = None
         self.setFixedHeight(height_px)
         self.setMinimumWidth(60)
@@ -305,23 +313,23 @@ class QuotaBarWidget(QWidget):
         rad = h / 2.0
 
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(C_TRACK))
+        p.setBrush(QColor(self.theme.track))
         p.drawRoundedRect(QRectF(0, 0, w, h), rad, rad)
 
         if self.pct is None:
             return
-        fill_w = max(h if self.pct > 0 else 0.0, w * (self.pct / 100.0))
+        fill_w = w * self.pct / 100.0
         if fill_w > 0:
-            p.setBrush(QColor(quota_color(self.pct)))
+            p.setBrush(QColor(getattr(self.theme, self.role or quota_role(self.pct))))
             p.drawRoundedRect(QRectF(0, 0, min(w, fill_w), h), rad, rad)
 
 
-class MiniBarChartWidget(QWidget):
+class MiniBarChartWidget(Themed, QWidget):
     """Vertical daily bar chart distinguishing None (unknown) vs 0 vs positive values."""
 
-    def __init__(self, bar_color: str = C_PURPLE, parent=None):
+    def __init__(self, role: str = "purple", parent=None):
         super().__init__(parent)
-        self.bar_color = QColor(bar_color)
+        self.role = role
         self.items = []  # list of (label, value_or_None)
         self.setMinimumHeight(180)
 
@@ -334,16 +342,16 @@ class MiniBarChartWidget(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w = float(self.width())
         h = float(self.height())
-        label_h = 30.0
+        label_h = 46.0
         pad_top = 12.0
         chart_h = max(20.0, h - label_h - pad_top)
 
-        p.setPen(QPen(QColor("#202c44"), 1.5))
+        p.setPen(QPen(QColor(self.theme.border), 1.5))
         p.drawLine(QPointF(0, pad_top + chart_h), QPointF(w, pad_top + chart_h))
 
         if not self.items:
-            p.setPen(QColor(C_DIM))
-            p.setFont(QFont("WenQuanYi Zen Hei", 16))
+            p.setPen(QColor(self.theme.dim))
+            p.setFont(pixel_font(28))
             p.drawText(QRectF(0, 0, w, h), Qt.AlignmentFlag.AlignCenter, "暂无趋势数据")
             return
 
@@ -357,50 +365,53 @@ class MiniBarChartWidget(QWidget):
             bx = i * slot_w + (slot_w - bar_w) / 2.0
             if val is None:
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor("#1c2638"))
+                p.setBrush(QColor(self.theme.track))
                 p.drawRoundedRect(QRectF(bx, pad_top + chart_h - 4, bar_w, 4), 2, 2)
             elif val <= 0:
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor("#334155"))
+                p.setBrush(QColor(self.theme.dim))
                 p.drawRoundedRect(QRectF(bx, pad_top + chart_h - 4, bar_w, 4), 2, 2)
             else:
                 bh = max(6.0, chart_h * (float(val) / vmax))
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(self.bar_color)
+                p.setBrush(QColor(getattr(self.theme, self.role)))
                 p.drawRoundedRect(QRectF(bx, pad_top + chart_h - bh, bar_w, bh), 5, 5)
 
         # Draw first, middle, last date labels
         idxs = {0, n - 1}
         if n >= 5:
             idxs.add(n // 2)
-        p.setPen(QColor(C_DIM))
-        p.setFont(QFont("DejaVu Sans Mono", 13))
+        p.setPen(QColor(self.theme.dim))
+        p.setFont(pixel_font(28, mono=True))
         for i in sorted(idxs):
             lbl = self.items[i][0]
             cx = i * slot_w + slot_w / 2.0
-            lw = 90.0
+            lw = 120.0
             lx = max(0.0, min(w - lw, cx - lw / 2.0))
             p.drawText(QRectF(lx, pad_top + chart_h + 4, lw, label_h - 4), Qt.AlignmentFlag.AlignCenter, lbl)
 
 
-class ToggleSwitch(QCheckBox):
+class ToggleSwitch(Themed, QCheckBox):
     """Touch-friendly iOS-style toggle switch."""
 
     def __init__(self, checked=False, parent=None):
         super().__init__(parent)
         self.setChecked(checked)
-        self.setFixedSize(98, 52)
+        self.setFixedSize(118, 72)
+
+    def hitButton(self, pos):
+        return self.rect().contains(pos)
 
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w, h = self.width(), self.height()
-        bg = QColor(C_SKY) if self.isChecked() else QColor("#374151")
+        bg = QColor(self.theme.sky) if self.isChecked() else QColor(self.theme.track)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(bg)
         p.drawRoundedRect(QRectF(0, 0, w, h), h / 2.0, h / 2.0)
 
         r = h - 10
         kx = w - r - 5 if self.isChecked() else 5
-        p.setBrush(QColor("#ffffff"))
+        p.setBrush(QColor(self.theme.bg if self.isChecked() else self.theme.text))
         p.drawEllipse(QRectF(kx, 5, r, r))

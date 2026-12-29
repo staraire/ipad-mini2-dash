@@ -1,262 +1,124 @@
-"""Dark Bento theme constants, QSS stylesheet, and formatting helpers."""
+"""Dashboard palettes, Qt styles and formatting helpers."""
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-# Colors (Dark Bento palette)
-C_BG = "#0b0f19"
-C_CARD = "#131b2e"
-C_CARD_ALT = "#16233d"
-C_CARD_INNER = "#0f172a"
-C_BORDER = "#202c42"
-C_BORDER_HI = "#2e3f5e"
-C_TEXT = "#e6edf7"
-C_MUTED = "#94a3b8"
-C_DIM = "#64748b"
-C_SKY = "#38bdf8"
-C_PURPLE = "#a78bfa"
-C_GREEN = "#34d399"
-C_AMBER = "#fbbf24"
-C_RED = "#f87171"
-C_TRACK = "#263147"
 
-FONT_CN = '"WenQuanYi Zen Hei", "DejaVu Sans", sans-serif'
-FONT_MONO = '"DejaVu Sans Mono", monospace'
+@dataclass(frozen=True)
+class Theme:
+    name: str
+    title: str
+    bg: str
+    card: str
+    inner: str
+    border: str
+    track: str
+    text: str
+    muted: str
+    dim: str
+    sky: str
+    purple: str
+    green: str
+    amber: str
+    red: str
 
-APP_QSS = f"""
-QWidget {{
-    font-family: {FONT_CN};
-    color: {C_TEXT};
+    def tint(self, role, percent=13):
+        """Blend a role into the card for readable dark and light chip surfaces."""
+        accent = getattr(self, role)
+        channels = [
+            (int(accent[i:i+2], 16) * percent + int(self.card[i:i+2], 16) * (100 - percent)) // 100
+            for i in (1, 3, 5)
+        ]
+        return "#%02x%02x%02x" % tuple(channels)
+
+
+THEMES = {
+    "midnight": Theme("midnight", "深海午夜", "#0b0f19", "#131b2e", "#0e1628",
+                      "#28364e", "#30415e", "#edf3ff", "#adbed5", "#91a5c2",
+                      "#38bdf8", "#a78bfa", "#34d399", "#fbbf24", "#f87171"),
+    "obsidian": Theme("obsidian", "曜石琥珀", "#0c0c0f", "#17171c", "#101014",
+                      "#393431", "#443e39", "#fff6e9", "#c6bbb2", "#aaa19b",
+                      "#f59e0b", "#34d399", "#6ee7b7", "#facc66", "#fb8080"),
+    "nord": Theme("nord", "极地冰蓝", "#19202a", "#232c3b", "#1d2633",
+                  "#39485c", "#455670", "#f1f5fb", "#c2cede", "#a5b6cf",
+                  "#88c0d0", "#a3be8c", "#8fd5bb", "#ebcb8b", "#f39999"),
+    "daylight": Theme("daylight", "日光纸白", "#edf1f7", "#ffffff", "#f4f7fb",
+                      "#cbd5e1", "#dce4ef", "#0f172a", "#475569", "#586981",
+                      "#0284c7", "#7c3aed", "#047857", "#995000", "#be123c"),
+}
+
+
+def get_theme(name):
+    return THEMES.get(name, THEMES["midnight"]) if isinstance(name, str) else THEMES["midnight"]
+
+
+# Weather snapshots store the original WMO palette. Resolve it only at paint time.
+_default = THEMES["midnight"]
+C_AMBER, C_DIM, C_MUTED = _default.amber, _default.dim, _default.muted
+C_PURPLE, C_SKY, C_TEXT = _default.purple, _default.sky, _default.text
+WEATHER_ROLES = {getattr(_default, role): role for role in ("amber", "dim", "muted", "purple", "sky", "text")}
+
+FONT_CN = '"WenQuanYi Zen Hei", "Microsoft YaHei UI", "DejaVu Sans", sans-serif'
+FONT_MONO = '"DejaVu Sans Mono", "Consolas", monospace'
+
+
+def build_qss(theme):
+    t = theme
+    tones = "".join(
+        f'QLabel[tone="{role}"] {{ color: {getattr(t, role)}; }}\n'
+        for role in ("muted", "dim", "sky", "purple", "green", "amber", "red")
+    )
+    pills = "".join(
+        f"QLabel#{name} {{ background: {t.tint(role)}; color: {getattr(t, role)}; "
+        f"border-radius: 19px; padding: 6px 18px; font-size: 26px; font-weight: 600; }}\n"
+        for name, role in (("PillOnline", "green"), ("PillOffline", "muted"),
+                           ("PillCached", "amber"), ("PillReserved", "purple"), ("BadgePill", "sky"))
+    )
+    return f"""
+QWidget {{ font-family: {FONT_CN}; font-size: 28px; color: {t.text}; }}
+#CentralWidget, QFrame#DetailOverlay, QGraphicsView {{ background: {t.bg}; border: none; }}
+QFrame#Card, QFrame#CardAlt, QFrame#DrawerSection {{
+    background: {t.card}; border: 2px solid {t.border}; border-radius: 24px;
 }}
-QMainWindow, #CentralWidget {{
-    background-color: {C_BG};
+QFrame#SubCard, QFrame#DetailBannerOffline {{
+    background: {t.inner}; border: 2px solid {t.border}; border-radius: 18px;
 }}
-QFrame#Card {{
-    background-color: {C_CARD};
-    border: 2px solid {C_BORDER};
-    border-radius: 32px;
+QFrame#DetailBannerOffline {{ background: {t.tint("amber", 8)}; }}
+QFrame#Rule {{ background: {t.border}; border: none; }}
+QLabel#Weekday {{
+    background: {t.tint("sky")}; color: {t.sky}; font-size: 34px; font-weight: 700;
+    border-radius: 22px; padding: 8px 22px;
 }}
-QFrame#Card:hover {{
-    border: 2px solid {C_BORDER_HI};
+QLabel#Check {{ border: 3px solid {t.dim}; border-radius: 9px; }}
+QLabel#Checked {{ background: {t.tint("green")}; border: 3px solid {t.green};
+                  border-radius: 9px; color: {t.green}; font-weight: 700; }}
+{tones}
+{pills}
+QPushButton {{
+    background: {t.card}; border: 2px solid {t.border}; border-radius: 18px;
+    padding: 0 24px; min-height: 72px; font-size: 28px; font-weight: 600;
 }}
-QFrame#CardAlt {{
-    background-color: {C_CARD_ALT};
-    border: 2px solid {C_BORDER};
-    border-radius: 32px;
+QPushButton#GearBtn {{ padding: 0; font-size: 38px; }}
+QPushButton#CityBtn, QPushButton#TabBtn, QPushButton#SleepBtn, QPushButton#Swatch {{
+    background: {t.inner};
 }}
-QFrame#CardAlt:hover {{
-    border: 2px solid {C_BORDER_HI};
-}}
-QFrame#CardReserved {{
-    background-color: #101727;
-    border: 2px dashed #293852;
-    border-radius: 32px;
-}}
-QFrame#SubCard {{
-    background-color: {C_CARD_INNER};
-    border: 2px solid {C_BORDER};
-    border-radius: 22px;
-}}
-QFrame#DetailOverlay {{
-    background-color: {C_BG};
-}}
-QFrame#DetailBannerOffline {{
-    background-color: #1f2937;
-    border: 2px solid #374151;
-    border-radius: 18px;
-}}
-QLabel#BadgePill {{
-    background-color: #143852;
-    color: {C_SKY};
-    border-radius: 24px;
-    padding: 8px 24px;
-    font-family: "DejaVu Sans", sans-serif;
-    font-weight: 700;
-    font-size: 22px;
-}}
-QLabel#PillOnline {{
-    background-color: #0f382a;
-    color: {C_GREEN};
-    border: 1.5px solid #1f6b51;
-    border-radius: 18px;
-    padding: 4px 16px;
-    font-size: 20px;
-    font-weight: 600;
-}}
-QLabel#PillOffline {{
-    background-color: #1e293b;
-    color: {C_MUTED};
-    border: 1.5px solid #334155;
-    border-radius: 18px;
-    padding: 4px 16px;
-    font-size: 20px;
-    font-weight: 600;
-}}
-QLabel#PillCached {{
-    background-color: #3a2d12;
-    color: {C_AMBER};
-    border: 1.5px solid #75581d;
-    border-radius: 18px;
-    padding: 4px 16px;
-    font-size: 20px;
-    font-weight: 600;
-}}
-QLabel#PillReserved {{
-    background-color: #1b2436;
-    color: {C_DIM};
-    border: 1.5px solid #2b3850;
-    border-radius: 18px;
-    padding: 4px 16px;
-    font-size: 20px;
-    font-weight: 600;
-}}
-QLabel#IpLabel {{
-    color: {C_MUTED};
-    font-family: {FONT_MONO};
-    font-size: 24px;
-}}
-QPushButton#GearBtn {{
-    background-color: #1a2438;
-    border: 2px solid #28344a;
-    border-radius: 38px;
-    font-size: 36px;
-    color: {C_TEXT};
-}}
-QPushButton#GearBtn:pressed {{
-    background-color: #263552;
-}}
-QPushButton#BackBtn {{
-    background-color: #1a2438;
-    color: {C_TEXT};
-    border: 2px solid #2f405e;
-    border-radius: 22px;
-    padding: 12px 34px;
-    font-size: 28px;
-    font-weight: 600;
-    min-height: 64px;
-}}
-QPushButton#BackBtn:pressed {{
-    background-color: #283856;
-}}
-QPushButton#CityBtn {{
-    background-color: #1a2438;
-    color: {C_MUTED};
-    border: 2px solid #2b3954;
-    border-radius: 20px;
-    padding: 12px 24px;
-    font-size: 26px;
-    font-weight: 600;
-    min-height: 58px;
-}}
-QPushButton#CityBtn:pressed {{
-    background-color: #263552;
-}}
-QPushButton#CityBtnActive {{
-    background-color: #143852;
-    color: {C_SKY};
-    border: 2px solid {C_SKY};
-    border-radius: 20px;
-    padding: 12px 24px;
-    font-size: 26px;
-    font-weight: 700;
-    min-height: 58px;
-}}
-QPushButton#TabBtn {{
-    background-color: #1a2438;
-    color: {C_MUTED};
-    border: 2px solid #2b3954;
-    border-radius: 18px;
-    padding: 10px 26px;
-    font-size: 24px;
-    font-weight: 600;
-    min-height: 52px;
+QPushButton#CityBtnActive, QPushButton#ActionBtn, QPushButton#DoneBtn, QPushButton#SwatchActive {{
+    background: {t.tint("sky", 10)}; color: {t.sky}; border-color: {t.sky};
 }}
 QPushButton#TabBtnActive {{
-    background-color: #1f2b52;
-    color: {C_PURPLE};
-    border: 2px solid {C_PURPLE};
-    border-radius: 18px;
-    padding: 10px 26px;
-    font-size: 24px;
-    font-weight: 700;
-    min-height: 52px;
+    background: {t.tint("purple")}; color: {t.purple}; border-color: {t.purple};
 }}
-QPushButton#ActionBtn {{
-    background-color: #143852;
-    color: {C_SKY};
-    border: 2px solid {C_SKY};
-    border-radius: 20px;
-    padding: 12px 28px;
-    font-size: 25px;
-    font-weight: 600;
-    min-height: 58px;
-}}
-QPushButton#ActionBtn:pressed {{
-    background-color: #1d4e70;
-}}
-QFrame#Drawer {{
-    background-color: #0f172a;
-    border-left: 3px solid #28344a;
-}}
-QFrame#DrawerSection {{
-    background-color: #1a243a;
-    border: 2px solid {C_BORDER};
-    border-radius: 24px;
-}}
-QScrollArea {{
-    background: transparent;
-    border: none;
-}}
-QScrollArea > QWidget > QWidget {{
-    background: transparent;
-}}
-QScrollBar:vertical {{
-    background: transparent;
-    width: 8px;
-    margin: 4px 2px;
-}}
-QScrollBar::handle:vertical {{
-    background: #334155;
-    border-radius: 4px;
-    min-height: 40px;
-}}
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
-    height: 0px;
-}}
-QSlider::groove:horizontal {{
-    height: 18px;
-    background: {C_TRACK};
-    border-radius: 9px;
-}}
-QSlider::sub-page:horizontal {{
-    background: {C_SKY};
-    border-radius: 9px;
-}}
+QPushButton:pressed {{ border-color: {t.sky}; background: {t.track}; }}
+QFrame#Drawer {{ background: {t.bg}; border-left: 2px solid {t.border}; }}
+#Backdrop {{ background: rgba(0, 0, 0, 145); }}
+QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: none; }}
+QScrollBar:vertical {{ background: transparent; width: 10px; }}
+QScrollBar::handle:vertical {{ background: {t.track}; border-radius: 5px; min-height: 40px; }}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0px; }}
+QSlider::groove:horizontal {{ height: 18px; background: {t.track}; border-radius: 9px; }}
+QSlider::sub-page:horizontal {{ background: {t.sky}; border-radius: 9px; }}
 QSlider::handle:horizontal {{
-    background: #ffffff;
-    border: 3px solid {C_SKY};
-    width: 44px;
-    height: 44px;
-    margin: -15px 0px;
-    border-radius: 24px;
-}}
-QPushButton#DoneBtn {{
-    background-color: #143852;
-    color: {C_SKY};
-    border: 2px solid {C_SKY};
-    border-radius: 18px;
-    padding: 10px 30px;
-    font-size: 28px;
-    font-weight: 600;
-}}
-QPushButton#SleepBtn {{
-    background-color: #2c364c;
-    color: {C_TEXT};
-    border: 2px solid #3c4b69;
-    border-radius: 22px;
-    padding: 20px;
-    font-size: 30px;
-}}
-QPushButton#SleepBtn:pressed {{
-    background-color: #3a4864;
+    background: {t.card}; border: 4px solid {t.sky}; width: 42px; height: 42px;
+    margin: -16px 0; border-radius: 25px;
 }}
 """
 
@@ -293,18 +155,18 @@ def fmt_cost(v) -> str:
     return f"${f:.2f}"
 
 
-def quota_color(pct) -> str:
+def quota_role(pct) -> str:
     if pct is None:
-        return C_DIM
+        return "dim"
     try:
         p = float(pct)
     except (TypeError, ValueError):
-        return C_DIM
+        return "dim"
     if p < 20:
-        return C_RED
+        return "red"
     if p < 50:
-        return C_AMBER
-    return C_GREEN
+        return "amber"
+    return "green"
 
 
 def fmt_reset_ts(ts_sec, tz_offset: int = 8, include_date: bool = False) -> str:

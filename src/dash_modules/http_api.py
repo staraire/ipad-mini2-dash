@@ -8,6 +8,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from PyQt6.QtCore import QObject, pyqtSignal
 
+from .theme import THEMES
+
 MAX_BODY_BYTES = 256 * 1024
 
 
@@ -44,6 +46,7 @@ class DashApiBridge(QObject):
 
     ai_usage_received = pyqtSignal(dict)
     city_change_requested = pyqtSignal(str, object, object)
+    theme_change_requested = pyqtSignal(str)
     todos_received = pyqtSignal(list)
 
 
@@ -108,6 +111,15 @@ class DashApiServer:
                 payload, err = self._read_json()
                 if err:
                     self._send_json(400, {"ok": False, "error": err})
+                    return
+
+                if path == "/v1/theme":
+                    name = payload.get("theme") if isinstance(payload, dict) else None
+                    if not isinstance(name, str) or name not in THEMES:
+                        self._send_json(400, {"ok": False, "error": "unknown theme", "themes": list(THEMES)})
+                        return
+                    bridge.theme_change_requested.emit(name)
+                    self._send_json(200, {"ok": True, "theme": name})
                     return
 
                 if path == "/v1/ai-usage":

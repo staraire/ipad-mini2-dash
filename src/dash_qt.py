@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-iPad mini 2 (j85) 2K Dark Bento Dashboard — PyQt6 (Qt 6 linuxfb + evdevtouch)
+iPad mini 2 (j85) 2K Bento Dashboard — PyQt6 (Qt 6 linuxfb + evdevtouch)
 
 Run on iPad via OpenRC service (/etc/init.d/ipad-dash):
   QT_QPA_PLATFORM=linuxfb:fb=/dev/fb0
@@ -36,7 +36,7 @@ from PyQt6.QtCore import (
     QTimer,
     pyqtSignal,
 )
-from PyQt6.QtGui import QColor, QPainter
+from PyQt6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
     QFrame,
@@ -47,6 +47,7 @@ from PyQt6.QtWidgets import (
     QLabel,
     QPushButton,
     QScrollArea,
+    QScroller,
     QSlider,
     QVBoxLayout,
     QWidget,
@@ -65,20 +66,15 @@ from dash_modules.http_api import (
     load_tmp_json,
 )
 from dash_modules.theme import (
-    APP_QSS,
-    C_AMBER,
-    C_BG,
-    C_DIM,
-    C_GREEN,
-    C_MUTED,
-    C_PURPLE,
-    C_RED,
-    C_SKY,
-    C_TEXT,
+    FONT_MONO,
+    THEMES,
+    WEATHER_ROLES,
+    build_qss,
+    get_theme,
     fmt_cost,
     fmt_reset_ts,
     fmt_tokens,
-    quota_color,
+    quota_role,
 )
 from dash_modules.weather import PRESET_CITIES, WeatherWorker
 from dash_modules.widgets import (
@@ -89,6 +85,7 @@ from dash_modules.widgets import (
     RingGauge,
     SparklineWidget,
     StackedBarWidget,
+    Themed,
     ToggleSwitch,
 )
 
@@ -105,6 +102,7 @@ BL_DIR = BL_DIRS[0] if BL_DIRS else None
 WEEKDAYS_CN = ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"]
 
 DEFAULT_CONFIG = {
+    "theme": "midnight",
     "brightness_pct": 55,
     "night_auto_off": True,
     "night_start": 23,
@@ -263,17 +261,101 @@ def set_pill_style(label: QLabel, text: str, obj_name: str):
         label.style().polish(label)
 
 
-def render_qta_icon(label: QLabel, icon_name: str, color_hex: str, size_px: int, fallback: str = ""):
-    if qta is not None and icon_name:
+def set_tone(widget, tone):
+    if widget.property("tone") != tone:
+        widget.setProperty("tone", tone)
+        widget.style().unpolish(widget)
+        widget.style().polish(widget)
+        widget.update()
+
+
+def make_label(text, size=28, tone="text", *, bold=False, mono=False, center=False):
+    widget = QLabel(text)
+    widget.setTextFormat(Qt.TextFormat.PlainText)
+    widget.setProperty("tone", tone)
+    style = f"font-size: {size}px;"
+    if bold:
+        style += "font-weight: 700;"
+    if mono:
+        style += f"font-family: {FONT_MONO};"
+    widget.setStyleSheet(style)
+    if center:
+        widget.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    return widget
+
+
+def rule():
+    line = QFrame()
+    line.setObjectName("Rule")
+    line.setFixedHeight(2)
+    return line
+
+
+def card_layout(card):
+    layout = QVBoxLayout(card)
+    layout.setContentsMargins(26, 26, 26, 26)
+    layout.setSpacing(16)
+    return layout
+
+
+def swatch_icon(theme):
+    pixmap = QPixmap(72, 40)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(theme.bg))
+    painter.drawRoundedRect(0, 0, 72, 40, 12, 12)
+    for x, color in ((9, theme.sky), (39, theme.purple)):
+        painter.setBrush(QColor(color))
+        painter.drawEllipse(x, 8, 24, 24)
+    painter.end()
+    return QIcon(pixmap)
+
+
+def weather_icon(widget, item, theme, size):
+    icon = item.get("icon", "")
+    role = WEATHER_ROLES.get(item.get("color"), "sky")
+    if qta and icon:
         try:
-            ic = qta.icon(icon_name, color=color_hex)
-            label.setPixmap(ic.pixmap(QSize(size_px, size_px)))
-            label.setText("")
+            widget.setPixmap(qta.icon(icon, color=getattr(theme, role)).pixmap(QSize(size, size)))
             return
         except Exception:
             pass
-    label.setPixmap(QLabel().pixmap())
-    label.setText(fallback)
+    # DejaVu Sans symbols keep forecasts usable without qtawesome.
+    glyph = "☁" if icon else "—"
+    for key, symbol in (("snow", "❄"), ("rain", "☂"), ("showers", "☂"),
+                        ("bolt", "ϟ"), ("sun", "☀"), ("smog", "≋")):
+        if key in icon:
+            glyph = symbol
+            break
+    set_tone(widget, role)
+    widget.setStyleSheet(f'font-family: "DejaVu Sans", "Segoe UI Symbol"; font-size: {int(size * .8)}px;')
+    widget.setText(glyph)
+
+
+def set_quota(bar, value_label, value):
+    bar.set_percent(value)
+    value_label.setText(f"{bar.pct:.0f}%" if bar.pct is not None else "--%")
+    set_tone(value_label, quota_role(bar.pct))
+
+
+def quota_slots(data):
+    """Keep known pools in their named slots even for partial or reordered pushes."""
+    slots = [{} for _ in DEFAULT_POOL_SLOTS]
+    for index, pool in enumerate(data.get("quotas") or []):
+        if not isinstance(pool, dict):
+            continue
+        key = f"{pool.get('name', '')} {pool.get('id', '')}".lower()
+        if "gemini" in key:
+            index = 0
+        elif "codex" in key:
+            index = 2
+        elif "claude" in key or "gpt" in key:
+            index = 1
+        if index < len(slots) and not slots[index]:
+            slots[index] = pool
+    return slots
 
 
 class SystemSampler:
@@ -392,11 +474,16 @@ class WakeEventFilter(QObject):
 
 
 class DashboardWindow(QWidget):
+    theme_changed = pyqtSignal(object)
+
     def __init__(self):
         super().__init__()
         self.setObjectName("CentralWidget")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setFixedSize(2048, 1536)
         self.config = load_config()
+        self.theme = get_theme(self.config.get("theme"))
+        self.config["theme"] = self.theme.name
         if not DESKTOP_MODE:
             try:
                 save_config(self.config)
@@ -410,11 +497,14 @@ class DashboardWindow(QWidget):
         self.drawer_open = False
         self.active_overlay = None
         self.ai_period = "today"
+        self.ai_online = None
         self.last_ip_check = 0.0
         self.ip_str = get_wifi_ip()
 
         # Runtime state (kept in memory / tmpfs only, 0 periodic NAND writes)
         self.weather_data = None
+        self.weather_state = "loading"
+        self._weather_request = None
         self.ai_data = load_tmp_json(AI_CACHE_FILE)
         self.todos = load_tmp_json(TODO_CACHE_FILE)
         if not isinstance(self.todos, list):
@@ -428,16 +518,18 @@ class DashboardWindow(QWidget):
         self._build_ui()
         self._build_overlays()
         self._build_drawer()
+        self._apply_theme()
 
         # Weather worker (background thread)
         self.weather_worker = WeatherWorker(self)
         self.weather_worker.weather_updated.connect(self._on_weather_updated)
         self.weather_worker.weather_error.connect(self._on_weather_error)
 
-        # HTTP API server (receives /v1/ai-usage, /v1/weather/city, /v1/todos)
+        # HTTP handlers emit signals to change UI state on the Qt thread.
         self.api_bridge = DashApiBridge(self)
         self.api_bridge.ai_usage_received.connect(self._on_ai_usage_received)
         self.api_bridge.city_change_requested.connect(self._on_city_change_requested)
+        self.api_bridge.theme_change_requested.connect(self.set_theme)
         self.api_bridge.todos_received.connect(self._on_todos_received)
         self.api_server = DashApiServer(
             int(self.config.get("api_port", 17832)),
@@ -461,7 +553,6 @@ class DashboardWindow(QWidget):
 
         self.update_clock()
         self.update_stats()
-        self._render_ai_card()
         self._render_todo_card()
         self._update_city_buttons()
 
@@ -492,8 +583,9 @@ class DashboardWindow(QWidget):
     def _health_state(self) -> dict:
         quotas = (self.ai_data or {}).get("quotas") if isinstance(self.ai_data, dict) else None
         return {
+            "theme": self.theme.name,
             "city": self.config.get("weather_city", "南通"),
-            "weather_freshness": (self.weather_data or {}).get("freshness", "loading"),
+            "weather_freshness": (self.weather_data or {}).get("freshness", self.weather_state),
             "weather_temp": (self.weather_data or {}).get("temp"),
             "ai_usage_online": self._ai_is_online(),
             "ai_last_push": (self.ai_data or {}).get("received_epoch"),
@@ -502,317 +594,277 @@ class DashboardWindow(QWidget):
         }
 
     # ------------------------------------------------------------------
-    # Main UI (12-column, 2-row Dark Bento)
-    # ------------------------------------------------------------------
-    def _build_ui(self):
-        root = QVBoxLayout(self)
-        root.setContentsMargins(60, 44, 60, 52)
-        root.setSpacing(30)
+    def cycle_theme(self):
+        names = tuple(THEMES)
+        self.set_theme(names[(names.index(self.theme.name) + 1) % len(names)])
 
-        # Top Bar
-        top = QHBoxLayout()
-        top.setSpacing(24)
-        badge = QLabel("DASHBOARD")
-        badge.setObjectName("BadgePill")
-        top.addWidget(badge)
+    def set_theme(self, name):
+        theme = get_theme(name)
+        if theme == self.theme:
+            return
+        self.theme = theme
+        self.config["theme"] = theme.name
+        self._apply_theme()
+        try:
+            save_config(self.config)
+        except OSError as exc:
+            print(f"[theme] could not persist {theme.name}: {exc}", flush=True)
 
-        self.ip_label = QLabel(self.ip_str)
-        self.ip_label.setObjectName("IpLabel")
-        top.addWidget(self.ip_label)
-        top.addStretch(1)
-
-        self.bat_widget = BatteryWidget()
-        top.addWidget(self.bat_widget)
-
-        self.gear_btn = QPushButton()
-        self.gear_btn.setObjectName("GearBtn")
-        self.gear_btn.setFixedSize(76, 76)
-        if qta is not None:
+    def _apply_theme(self):
+        theme = self.theme
+        QApplication.instance().setStyleSheet(build_qss(theme))
+        for widget in self.findChildren(QWidget):
+            if isinstance(widget, Themed):
+                widget.apply_theme(theme)
+        self.theme_btn.setText(theme.title)
+        self.theme_btn.setIcon(swatch_icon(theme))
+        if qta:
             try:
-                self.gear_btn.setIcon(qta.icon("fa5s.cog", color=C_TEXT))
+                self.gear_btn.setIcon(qta.icon("fa5s.cog", color=theme.text))
                 self.gear_btn.setIconSize(QSize(38, 38))
+                self.gear_btn.setText("")
             except Exception:
                 self.gear_btn.setText("⚙")
-        else:
-            self.gear_btn.setText("⚙")
+        for key, button in self.theme_buttons.items():
+            button.setObjectName("SwatchActive" if key == theme.name else "Swatch")
+            button.style().unpolish(button)
+            button.style().polish(button)
+        self._render_weather_card()
+        self._render_weather_overlay()
+        self.theme_changed.emit(theme)
+
+    # Each span includes its internal gutters, just like a 12-column grid.
+    def _build_ui(self):
+        root = QVBoxLayout(self)
+        root.setContentsMargins(28, 28, 28, 28)
+        root.setSpacing(20)
+        top = QHBoxLayout()
+        top.setSpacing(20)
+        badge = QLabel("DASHBOARD")
+        badge.setObjectName("BadgePill")
+        top.addWidget(badge, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.ip_label = make_label(self.ip_str, 28, "muted", mono=True)
+        top.addWidget(self.ip_label, 1)
+        self.bat_widget = BatteryWidget()
+        top.addWidget(self.bat_widget)
+        self.theme_btn = QPushButton()
+        self.theme_btn.setFixedHeight(76)
+        self.theme_btn.setIconSize(QSize(72, 40))
+        self.theme_btn.setAccessibleName("切换主题")
+        self.theme_btn.clicked.connect(self.cycle_theme)
+        top.addWidget(self.theme_btn)
+        self.gear_btn = QPushButton("⚙")
+        self.gear_btn.setObjectName("GearBtn")
+        self.gear_btn.setAccessibleName("系统设置")
+        self.gear_btn.setFixedSize(76, 76)
         self.gear_btn.clicked.connect(self.open_drawer)
         top.addWidget(self.gear_btn)
         root.addLayout(top)
 
-        # Main Grid
-        self.grid_container = QWidget()
-        grid = QGridLayout(self.grid_container)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(30)
-
-        # ---- Row 1 Left (7 cols): Big Clock ----
-        clock_card = QFrame()
-        clock_card.setObjectName("Card")
-        cc = QVBoxLayout(clock_card)
-        cc.setContentsMargins(52, 42, 52, 42)
-        cc_top = QHBoxLayout()
-        tz_lbl = QLabel(f"北京时间 · UTC+{self._tz_offset()}")
-        tz_lbl.setStyleSheet(f"color:{C_MUTED}; font-size:28px;")
-        self.weekday_lbl = QLabel("星期一")
-        self.weekday_lbl.setStyleSheet(f"color:{C_SKY}; font-size:28px; font-weight:600;")
-        cc_top.addWidget(tz_lbl)
-        cc_top.addStretch(1)
-        cc_top.addWidget(self.weekday_lbl)
-        cc.addLayout(cc_top)
-        cc.addStretch(1)
-
-        hm_row = QHBoxLayout()
-        hm_row.setSpacing(8)
-        self.hh_lbl = QLabel("00")
-        self.colon_lbl = QLabel(":")
-        self.mm_lbl = QLabel("00")
-        self.ss_lbl = QLabel("00")
-        big_style = f"font-family:'DejaVu Sans Mono',monospace; font-weight:700; font-size:168px; color:{C_TEXT};"
-        self.hh_lbl.setStyleSheet(big_style)
-        self.mm_lbl.setStyleSheet(big_style)
-        self.colon_lbl.setStyleSheet(
-            f"font-family:'DejaVu Sans Mono',monospace; font-weight:700; font-size:158px; color:{C_SKY}; padding-bottom:18px;"
-        )
-        self.ss_lbl.setStyleSheet(
-            f"font-family:'DejaVu Sans Mono',monospace; font-weight:700; font-size:70px; color:{C_SKY}; padding-left:14px; padding-top:80px;"
-        )
-        hm_row.addWidget(self.hh_lbl)
-        hm_row.addWidget(self.colon_lbl)
-        hm_row.addWidget(self.mm_lbl)
-        hm_row.addWidget(self.ss_lbl)
-        hm_row.addStretch(1)
-        cc.addLayout(hm_row)
-        cc.addStretch(1)
-
-        self.date_lbl = QLabel("2026年12月29日")
-        self.date_lbl.setStyleSheet(f"color:{C_MUTED}; font-size:34px;")
-        cc.addWidget(self.date_lbl)
-        grid.addWidget(clock_card, 0, 0, 1, 7)
-
-        # ---- Row 1 Right (5 cols): Weather Card (Clickable) ----
-        weather_card = ClickableCard("CardAlt")
-        weather_card.clicked.connect(lambda: self.open_overlay("weather"))
-        wc = QVBoxLayout(weather_card)
-        wc.setContentsMargins(46, 40, 46, 38)
-        wc.setSpacing(14)
-
-        wc_top = QHBoxLayout()
-        self.wx_title_lbl = QLabel(f"天气 · {self.config.get('weather_city', '南通')}")
-        self.wx_title_lbl.setStyleSheet(f"color:{C_TEXT}; font-size:30px; font-weight:600;")
-        self.wx_pill = QLabel("更新中")
-        self.wx_pill.setObjectName("PillCached")
-        wc_top.addWidget(self.wx_title_lbl)
-        wc_top.addStretch(1)
-        wc_top.addWidget(self.wx_pill)
-        wc.addLayout(wc_top)
-        wc.addStretch(1)
-
-        wmid = QHBoxLayout()
-        wmid.setSpacing(18)
-        self.wx_icon_lbl = QLabel()
-        self.wx_icon_lbl.setFixedSize(96, 96)
-        self.wx_icon_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        render_qta_icon(self.wx_icon_lbl, "fa5s.cloud-sun", C_SKY, 84, "☀")
-        wmid.addWidget(self.wx_icon_lbl)
-
-        self.wx_temp_lbl = QLabel("--°")
-        self.wx_temp_lbl.setStyleSheet(
-            f"font-family:'DejaVu Sans Mono',monospace; font-weight:700; font-size:112px; color:{C_TEXT};"
-        )
-        wmid.addWidget(self.wx_temp_lbl)
-
-        wdesc_col = QVBoxLayout()
-        wdesc_col.setSpacing(4)
-        self.wx_desc_lbl = QLabel("读取中")
-        self.wx_desc_lbl.setStyleSheet(f"color:{C_TEXT}; font-size:34px; font-weight:600;")
-        self.wx_updated_lbl = QLabel("Open-Meteo")
-        self.wx_updated_lbl.setStyleSheet(f"color:{C_DIM}; font-size:21px;")
-        wdesc_col.addStretch(1)
-        wdesc_col.addWidget(self.wx_desc_lbl)
-        wdesc_col.addWidget(self.wx_updated_lbl)
-        wdesc_col.addStretch(1)
-        wmid.addLayout(wdesc_col)
-        wmid.addStretch(1)
-        wc.addLayout(wmid)
-
-        self.wx_meta_lbl = QLabel("体感 --° · 湿度 --% · 风速 -- km/h")
-        self.wx_meta_lbl.setStyleSheet(f"color:{C_MUTED}; font-size:24px;")
-        wc.addWidget(self.wx_meta_lbl)
-        wc.addStretch(1)
-
-        wc_bot = QHBoxLayout()
-        self.wx_range_lbl = QLabel("今日 --° ~ --°")
-        self.wx_range_lbl.setStyleSheet(f"color:{C_TEXT}; font-family:'DejaVu Sans Mono',monospace; font-size:24px;")
-        wx_hint = QLabel("预报与城市 ›")
-        wx_hint.setStyleSheet(f"color:{C_SKY}; font-size:24px; font-weight:600;")
-        wc_bot.addWidget(self.wx_range_lbl)
-        wc_bot.addStretch(1)
-        wc_bot.addWidget(wx_hint)
-        wc.addLayout(wc_bot)
-        grid.addWidget(weather_card, 0, 7, 1, 5)
-
-        # ---- Row 2 Left (5 cols): AI 5h & Weekly Quota + Usage (Clickable) ----
-        ai_card = ClickableCard("Card")
-        ai_card.clicked.connect(lambda: self.open_overlay("ai"))
-        ac = QVBoxLayout(ai_card)
-        ac.setContentsMargins(42, 34, 42, 32)
-        ac.setSpacing(14)
-
-        ac_top = QHBoxLayout()
-        ai_title = QLabel("AI 额度 & 用量")
-        ai_title.setStyleSheet(f"color:{C_TEXT}; font-size:29px; font-weight:600;")
-        self.ai_status_pill = QLabel("主机离线")
-        self.ai_status_pill.setObjectName("PillOffline")
-        ac_top.addWidget(ai_title)
-        ac_top.addStretch(1)
-        ac_top.addWidget(self.ai_status_pill)
-        ac.addLayout(ac_top)
-
-        # 3 quota pool rows (Gemini, Claude & GPT, Codex)
-        self.ai_quota_container = QWidget()
-        ql = QVBoxLayout(self.ai_quota_container)
-        ql.setContentsMargins(0, 6, 0, 4)
-        ql.setSpacing(16)
-        self.ai_pool_rows = []
-        for slot_name in DEFAULT_POOL_SLOTS:
-            row = QHBoxLayout()
-            row.setSpacing(12)
-            name_lbl = QLabel(slot_name)
-            name_lbl.setFixedWidth(165)
-            name_lbl.setStyleSheet(f"color:{C_TEXT}; font-size:23px; font-weight:600;")
-            row.addWidget(name_lbl)
-
-            tag_5h = QLabel("5h")
-            tag_5h.setFixedWidth(36)
-            tag_5h.setStyleSheet(f"color:{C_DIM}; font-size:19px;")
-            bar_5h = QuotaBarWidget(14)
-            pct_5h = QLabel("--")
-            pct_5h.setFixedWidth(62)
-            pct_5h.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            pct_5h.setStyleSheet(f"color:{C_DIM}; font-family:'DejaVu Sans Mono',monospace; font-size:21px; font-weight:700;")
-
-            tag_wk = QLabel("周")
-            tag_wk.setFixedWidth(28)
-            tag_wk.setStyleSheet(f"color:{C_DIM}; font-size:19px;")
-            bar_wk = QuotaBarWidget(14)
-            pct_wk = QLabel("--")
-            pct_wk.setFixedWidth(62)
-            pct_wk.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            pct_wk.setStyleSheet(f"color:{C_DIM}; font-family:'DejaVu Sans Mono',monospace; font-size:21px; font-weight:700;")
-
-            row.addWidget(tag_5h)
-            row.addWidget(bar_5h, 1)
-            row.addWidget(pct_5h)
-            row.addSpacing(8)
-            row.addWidget(tag_wk)
-            row.addWidget(bar_wk, 1)
-            row.addWidget(pct_wk)
-            ql.addLayout(row)
-            self.ai_pool_rows.append((name_lbl, bar_5h, pct_5h, bar_wk, pct_wk))
-        ac.addWidget(self.ai_quota_container)
-
-        self.ai_empty_lbl = QLabel("等待主机推送 5h / 周额度数据")
-        self.ai_empty_lbl.setStyleSheet(f"color:{C_DIM}; font-size:22px;")
-        ac.addWidget(self.ai_empty_lbl)
-        ac.addStretch(1)
-
-        # Bottom summary: today tokens + stacked bar + detail hint
-        self.ai_tok_bar = StackedBarWidget(14)
-        ac.addWidget(self.ai_tok_bar)
-
-        ac_bot = QHBoxLayout()
-        self.ai_tok_summary = QLabel("今日 — · — 次")
-        self.ai_tok_summary.setStyleSheet(f"color:{C_MUTED}; font-family:'DejaVu Sans Mono',monospace; font-size:22px;")
-        ai_hint = QLabel("明细 ›")
-        ai_hint.setStyleSheet(f"color:{C_PURPLE}; font-size:23px; font-weight:600;")
-        ac_bot.addWidget(self.ai_tok_summary)
-        ac_bot.addStretch(1)
-        ac_bot.addWidget(ai_hint)
-        ac.addLayout(ac_bot)
-        grid.addWidget(ai_card, 1, 0, 1, 5)
-
-        # ---- Row 2 Middle (4 cols): Todo Board (Reserved) ----
-        todo_card = QFrame()
-        todo_card.setObjectName("CardReserved")
-        tdc = QVBoxLayout(todo_card)
-        tdc.setContentsMargins(40, 34, 40, 32)
-        tdc.setSpacing(14)
-
-        td_top = QHBoxLayout()
-        td_title = QLabel("待办事项")
-        td_title.setStyleSheet(f"color:{C_TEXT}; font-size:29px; font-weight:600;")
-        self.td_pill = QLabel("预留")
-        self.td_pill.setObjectName("PillReserved")
-        td_top.addWidget(td_title)
-        td_top.addStretch(1)
-        td_top.addWidget(self.td_pill)
-        tdc.addLayout(td_top)
-
-        self.todo_body = QVBoxLayout()
-        self.todo_body.setSpacing(12)
-        tdc.addLayout(self.todo_body, 1)
-
-        td_bot = QHBoxLayout()
-        td_hint = QLabel("接口已预留 · /v1/todos")
-        td_hint.setStyleSheet(f"color:{C_DIM}; font-family:'DejaVu Sans Mono',monospace; font-size:19px;")
-        td_bot.addWidget(td_hint)
-        td_bot.addStretch(1)
-        tdc.addLayout(td_bot)
-        grid.addWidget(todo_card, 1, 5, 1, 4)
-
-        # ---- Row 2 Right (3 cols): Device Status (Clickable) ----
-        stat_card = ClickableCard("Card")
-        stat_card.clicked.connect(lambda: self.open_overlay("device"))
-        sc = QVBoxLayout(stat_card)
-        sc.setContentsMargins(36, 34, 36, 32)
-        sc.setSpacing(12)
-
-        sc_top = QHBoxLayout()
-        stitle = QLabel("本机状态")
-        stitle.setStyleSheet(f"color:{C_TEXT}; font-size:29px; font-weight:600;")
-        sc_top.addWidget(stitle)
-        sc_top.addStretch(1)
-        sc.addLayout(sc_top)
-        sc.addSpacing(4)
-
-        self.stat_labels = {}
-        for key, label, color in (
-            ("temp", "温度", C_GREEN),
-            ("bat", "电量", C_TEXT),
-            ("mem", "内存", C_TEXT),
-            ("disk", "存储", C_TEXT),
-            ("up", "运行", C_MUTED),
+        # Span widths include internal gutters. Fix them so long data can't move a column.
+        for cards, height in (
+            (((self._clock_card(), 6), (self._weather_card(), 6)), 636),
+            (((self._ai_card(), 5), (self._todo_card(), 4), (self._device_card(), 3)), 728),
         ):
             row = QHBoxLayout()
-            lk = QLabel(label)
-            lk.setStyleSheet(f"color:{C_MUTED}; font-size:24px;")
-            lv = QLabel("--")
-            lv.setStyleSheet(f"color:{color}; font-family:'DejaVu Sans Mono',monospace; font-size:24px;")
-            row.addWidget(lk)
-            row.addStretch(1)
-            row.addWidget(lv)
-            sc.addLayout(row)
-            self.stat_labels[key] = lv
+            row.setSpacing(20)
+            for card, span in cards:
+                card.setFixedSize(round((2048 - 56 + 20) * span / 12) - 20, height)
+                row.addWidget(card)
+            root.addLayout(row)
 
-        sc.addStretch(1)
-        sc_bot = QHBoxLayout()
-        self.dev_cpu_mini = QLabel("CPU --%")
-        self.dev_cpu_mini.setStyleSheet(f"color:{C_DIM}; font-family:'DejaVu Sans Mono',monospace; font-size:20px;")
-        dev_hint = QLabel("趋势 ›")
-        dev_hint.setStyleSheet(f"color:{C_SKY}; font-size:22px; font-weight:600;")
-        sc_bot.addWidget(self.dev_cpu_mini)
-        sc_bot.addStretch(1)
-        sc_bot.addWidget(dev_hint)
-        sc.addLayout(sc_bot)
-        grid.addWidget(stat_card, 1, 9, 1, 3)
+    def _clock_card(self):
+        card = QFrame()
+        card.setObjectName("Card")
+        layout = card_layout(card)
+        date = QHBoxLayout()
+        self.date_lbl = make_label("", 44, bold=True)
+        self.weekday_lbl = QLabel()
+        self.weekday_lbl.setObjectName("Weekday")
+        date.addWidget(self.date_lbl, 1)
+        date.addWidget(self.weekday_lbl)
+        layout.addLayout(date)
 
-        grid.setRowStretch(0, 11)
-        grid.setRowStretch(1, 9)
-        for col in range(12):
-            grid.setColumnStretch(col, 1)
-        root.addWidget(self.grid_container, 1)
+        clock = QHBoxLayout()
+        clock.setSpacing(0)
+        clock.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.hh_lbl = make_label("00", 230, bold=True, mono=True)
+        self.colon_lbl = make_label(":", 210, "sky", bold=True, mono=True)
+        self.mm_lbl = make_label("00", 230, bold=True, mono=True)
+        self.ss_lbl = make_label("00", 112, "sky", bold=True, mono=True)
+        self.ss_lbl.setContentsMargins(18, 86, 0, 0)
+        for part in (self.hh_lbl, self.colon_lbl, self.mm_lbl, self.ss_lbl):
+            clock.addWidget(part)
+        layout.addLayout(clock, 1)
+        layout.addWidget(rule())
+        info = QHBoxLayout()
+        info.setSpacing(26)
+        zone = "北京时间" if self._tz_offset() == 8 else "本地时间"
+        info.addWidget(make_label(f"{zone} · UTC{self._tz_offset():+d}", 28, "muted"), 1)
+        self.sunrise_lbl = make_label("日出 --:--", 30, "amber", bold=True, mono=True)
+        self.sunset_lbl = make_label("日落 --:--", 30, "purple", bold=True, mono=True)
+        info.addWidget(self.sunrise_lbl)
+        info.addWidget(self.sunset_lbl)
+        layout.addLayout(info)
+        return card
 
-    # ------------------------------------------------------------------
+    def _weather_card(self):
+        card = ClickableCard()
+        card.clicked.connect(lambda: self.open_overlay("weather"))
+        layout = card_layout(card)
+        header = QHBoxLayout()
+        self.wx_title_lbl = make_label("", 36, bold=True)
+        self.wx_pill = QLabel()
+        header.addWidget(self.wx_title_lbl, 1)
+        header.addWidget(self.wx_pill)
+        layout.addLayout(header)
+        hero = QHBoxLayout()
+        hero.setSpacing(20)
+        self.wx_temp_lbl = make_label("--°", 152, bold=True, mono=True, center=True)
+        self.wx_icon_lbl = QLabel()
+        self.wx_icon_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.wx_icon_lbl.setFixedSize(128, 128)
+        hero.addWidget(self.wx_temp_lbl, 3)
+        hero.addWidget(self.wx_icon_lbl)
+        desc = QVBoxLayout()
+        desc.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        desc.setSpacing(6)
+        self.wx_desc_lbl = make_label("", 42, bold=True)
+        self.wx_updated_lbl = make_label("", 26, "muted")
+        desc.addWidget(self.wx_desc_lbl)
+        desc.addWidget(self.wx_updated_lbl)
+        hero.addLayout(desc, 2)
+        layout.addLayout(hero, 1)
+
+        self.wx_meta_lbl = make_label("", 30, "muted", center=True)
+        layout.addWidget(self.wx_meta_lbl)
+        strip = QHBoxLayout()
+        strip.setSpacing(14)
+        self.wx_mini = []
+        for day in ("今天", "明天", "后天"):
+            tile = QFrame()
+            tile.setObjectName("SubCard")
+            fl = QVBoxLayout(tile)
+            fl.setContentsMargins(12, 14, 12, 14)
+            fl.setSpacing(6)
+            top = QHBoxLayout()
+            top.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            top.setSpacing(18)
+            icon = QLabel()
+            icon.setFixedSize(58, 58)
+            icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            top.addWidget(make_label(day, 28, "muted", bold=True))
+            top.addWidget(icon)
+            fl.addLayout(top)
+            temps = make_label("", 32, bold=True, mono=True, center=True)
+            fl.addWidget(temps)
+            self.wx_mini.append((icon, temps))
+            strip.addWidget(tile, 1)
+        layout.addLayout(strip)
+        return card
+
+    def _ai_card(self):
+        card = ClickableCard()
+        card.clicked.connect(lambda: self.open_overlay("ai"))
+        layout = card_layout(card)
+        header = QHBoxLayout()
+        header.addWidget(make_label("AI 额度与用量", 36, bold=True), 1)
+        self.ai_status_pill = QLabel()
+        header.addWidget(self.ai_status_pill)
+        layout.addLayout(header)
+        self.ai_pool_rows = []
+        for name in DEFAULT_POOL_SLOTS:
+            layout.addWidget(rule())
+            pool = QVBoxLayout()
+            pool.setSpacing(8)
+            pool.addWidget(make_label(name, 30, bold=True))
+            meters = QHBoxLayout()
+            meters.setSpacing(12)
+            fields = []
+            for period in ("5h", "周"):
+                if fields:
+                    meters.addSpacing(20)
+                bar = QuotaBarWidget(24)
+                pct = make_label("--%", 30, "dim", bold=True, mono=True)
+                pct.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                pct.setFixedWidth(82)
+                meters.addWidget(make_label(period, 28, "muted"))
+                meters.addWidget(bar, 1)
+                meters.addWidget(pct)
+                fields.extend((bar, pct))
+            pool.addLayout(meters)
+            layout.addLayout(pool, 1)
+            self.ai_pool_rows.append(fields)
+        layout.addWidget(rule())
+        summary = QHBoxLayout()
+        self.ai_tok_summary = make_label("", 38, bold=True, mono=True)
+        self.ai_requests = make_label("", 28, "muted")
+        summary.addWidget(self.ai_tok_summary, 1)
+        summary.addWidget(self.ai_requests)
+        layout.addLayout(summary)
+        self.ai_tok_bar = StackedBarWidget(20)
+        layout.addWidget(self.ai_tok_bar)
+        return card
+
+    def _todo_card(self):
+        card = QFrame()
+        card.setObjectName("Card")
+        layout = card_layout(card)
+        header = QHBoxLayout()
+        header.addWidget(make_label("待办事项", 36, bold=True), 1)
+        self.td_pill = QLabel()
+        header.addWidget(self.td_pill)
+        layout.addLayout(header)
+        self.todo_rows = []
+        for _ in range(4):
+            layout.addWidget(rule())
+            row = QHBoxLayout()
+            row.setSpacing(20)
+            check = QLabel()
+            check.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            check.setFixedSize(38, 38)
+            title = make_label("", 28)
+            title.setWordWrap(True)
+            title.setFixedWidth(530)
+            title.setFixedHeight(100)
+            row.addWidget(check)
+            row.addWidget(title, 1)
+            layout.addLayout(row, 1)
+            self.todo_rows.append((check, title))
+        layout.addWidget(rule())
+        self.todo_footer = make_label("", 26, "muted")
+        layout.addWidget(self.todo_footer)
+        return card
+
+    def _device_card(self):
+        card = ClickableCard()
+        card.clicked.connect(lambda: self.open_overlay("device"))
+        layout = card_layout(card)
+        header = QHBoxLayout()
+        header.addWidget(make_label("本机状态", 36, bold=True), 1)
+        header.addWidget(make_label("趋势 ›", 28, "sky", bold=True))
+        layout.addLayout(header)
+        self.stat_labels = {}
+        self.stat_bars = {}
+        for key, name, tone in (
+            ("temp", "温度", "green"), ("bat", "电量", "text"), ("mem", "内存", "purple"),
+            ("disk", "存储", "text"), ("cpu", "CPU", "sky"), ("up", "运行", "text"),
+        ):
+            layout.addWidget(rule())
+            row = QHBoxLayout()
+            row.setSpacing(16)
+            row.addWidget(make_label(name, 30, "muted"))
+            if key in ("mem", "cpu"):
+                bar = QuotaBarWidget(16, role=tone)
+                row.addWidget(bar, 1)
+                self.stat_bars[key] = bar
+            value = make_label("--", 32, tone, bold=True, mono=True)
+            value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            row.addWidget(value, 0 if key in self.stat_bars else 1)
+            self.stat_labels[key] = value
+            layout.addLayout(row, 1)
+        return card
+
     # Detail Overlays
     # ------------------------------------------------------------------
     def _make_overlay_shell(self, title: str, accent_color: str):
@@ -820,18 +872,17 @@ class DashboardWindow(QWidget):
         ov.setObjectName("DetailOverlay")
         ov.hide()
         lay = QVBoxLayout(ov)
-        lay.setContentsMargins(60, 44, 60, 52)
-        lay.setSpacing(28)
+        lay.setContentsMargins(28, 28, 28, 28)
+        lay.setSpacing(20)
 
         hdr = QHBoxLayout()
-        hdr.setSpacing(24)
+        hdr.setSpacing(20)
         back_btn = QPushButton("‹ 返回")
         back_btn.setObjectName("BackBtn")
         back_btn.clicked.connect(self.close_overlay)
         hdr.addWidget(back_btn)
 
-        t_lbl = QLabel(title)
-        t_lbl.setStyleSheet(f"color:{accent_color}; font-size:40px; font-weight:700;")
+        t_lbl = make_label(title, 40, accent_color, bold=True)
         hdr.addWidget(t_lbl)
         hdr.addStretch(1)
         lay.addLayout(hdr)
@@ -843,7 +894,7 @@ class DashboardWindow(QWidget):
         self._build_device_overlay()
 
     def _build_weather_overlay(self):
-        ov, lay, hdr, self.wx_ov_title = self._make_overlay_shell("天气预报", C_SKY)
+        ov, lay, hdr, self.wx_ov_title = self._make_overlay_shell("天气预报", "sky")
         self.wx_ov_pill = QLabel("更新中")
         self.wx_ov_pill.setObjectName("PillCached")
         hdr.addWidget(self.wx_ov_pill)
@@ -857,28 +908,21 @@ class DashboardWindow(QWidget):
         cur_card = QFrame()
         cur_card.setObjectName("CardAlt")
         cl = QHBoxLayout(cur_card)
-        cl.setContentsMargins(48, 36, 48, 36)
-        cl.setSpacing(32)
+        cl.setContentsMargins(26, 26, 26, 26)
+        cl.setSpacing(20)
         self.wx_ov_icon = QLabel()
         self.wx_ov_icon.setFixedSize(120, 120)
         self.wx_ov_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        render_qta_icon(self.wx_ov_icon, "fa5s.cloud-sun", C_SKY, 108, "☀")
         cl.addWidget(self.wx_ov_icon)
 
-        self.wx_ov_temp = QLabel("--°C")
-        self.wx_ov_temp.setStyleSheet(
-            f"font-family:'DejaVu Sans Mono',monospace; font-size:108px; font-weight:700; color:{C_TEXT};"
-        )
+        self.wx_ov_temp = make_label("--°C", 130, bold=True, mono=True)
         cl.addWidget(self.wx_ov_temp)
 
         mid_col = QVBoxLayout()
         mid_col.setSpacing(8)
-        self.wx_ov_desc = QLabel("读取中")
-        self.wx_ov_desc.setStyleSheet(f"font-size:38px; font-weight:700; color:{C_TEXT};")
-        self.wx_ov_meta = QLabel("体感 --° · 湿度 --% · 风速 -- km/h")
-        self.wx_ov_meta.setStyleSheet(f"font-size:26px; color:{C_MUTED};")
-        self.wx_ov_sun = QLabel("日出 — · 日落 —")
-        self.wx_ov_sun.setStyleSheet(f"font-size:24px; color:{C_DIM};")
+        self.wx_ov_desc = make_label("读取中", 42, "text", bold=True)
+        self.wx_ov_meta = make_label("体感 --° · 湿度 --% · 风速 -- km/h", 28, "muted")
+        self.wx_ov_sun = make_label("日出 — · 日落 —", 28, "dim")
         mid_col.addWidget(self.wx_ov_desc)
         mid_col.addWidget(self.wx_ov_meta)
         mid_col.addWidget(self.wx_ov_sun)
@@ -887,7 +931,7 @@ class DashboardWindow(QWidget):
 
         # 5-day forecast strip
         fc_row = QHBoxLayout()
-        fc_row.setSpacing(22)
+        fc_row.setSpacing(20)
         self.wx_fc_cards = []
         for _ in range(5):
             fc = QFrame()
@@ -895,34 +939,28 @@ class DashboardWindow(QWidget):
             fl = QVBoxLayout(fc)
             fl.setContentsMargins(24, 26, 24, 26)
             fl.setSpacing(14)
-            dl = QLabel("--")
-            dl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            dl.setStyleSheet(f"color:{C_MUTED}; font-size:26px; font-weight:600;")
+            dl = make_label("--", 36, "muted", bold=True, center=True)
             ic = QLabel()
-            ic.setFixedHeight(72)
+            ic.setFixedHeight(128)
             ic.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            ds = QLabel("--")
-            ds.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            ds.setStyleSheet(f"color:{C_TEXT}; font-size:24px;")
-            rg = QLabel("--° / --°")
-            rg.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            rg.setStyleSheet(f"color:{C_SKY}; font-family:'DejaVu Sans Mono',monospace; font-size:24px; font-weight:700;")
-            fl.addWidget(dl)
-            fl.addWidget(ic)
-            fl.addWidget(ds)
-            fl.addWidget(rg)
+            ds = make_label("--", 34, bold=True, center=True)
+            rg = make_label("--° / --°", 36, "sky", bold=True, mono=True, center=True)
+            date = make_label("", 28, "muted", mono=True, center=True)
+            rise = make_label("", 30, "amber", mono=True, center=True)
+            sunset = make_label("", 30, "purple", mono=True, center=True)
+            for field in (dl, date, rule(), ic, ds, rg, rule(), rise, sunset):
+                fl.addWidget(field)
             fc_row.addWidget(fc, 1)
-            self.wx_fc_cards.append((dl, ic, ds, rg))
+            self.wx_fc_cards.append((dl, date, ic, ds, rg, rise, sunset))
         lay.addLayout(fc_row, 1)
 
         # City switcher
         city_card = QFrame()
         city_card.setObjectName("Card")
         ccl = QVBoxLayout(city_card)
-        ccl.setContentsMargins(36, 26, 36, 26)
+        ccl.setContentsMargins(26, 26, 26, 26)
         ccl.setSpacing(18)
-        ct_lbl = QLabel("快捷切换城市（也支持 PUT /v1/weather/city 设置任意城市）")
-        ct_lbl.setStyleSheet(f"color:{C_MUTED}; font-size:24px;")
+        ct_lbl = make_label("快捷切换城市（也支持 PUT /v1/weather/city 设置任意城市）", 28, "muted")
         ccl.addWidget(ct_lbl)
         crow = QHBoxLayout()
         crow.setSpacing(18)
@@ -939,7 +977,7 @@ class DashboardWindow(QWidget):
         self.weather_overlay = ov
 
     def _build_ai_overlay(self):
-        ov, lay, hdr, _ = self._make_overlay_shell("AI 额度 & 用量明细", C_PURPLE)
+        ov, lay, hdr, _ = self._make_overlay_shell("AI 额度 & 用量明细", "purple")
         self.ai_ov_status = QLabel("主机离线")
         self.ai_ov_status.setObjectName("PillOffline")
         hdr.addWidget(self.ai_ov_status)
@@ -949,28 +987,24 @@ class DashboardWindow(QWidget):
         self.ai_offline_banner.setObjectName("DetailBannerOffline")
         bl = QHBoxLayout(self.ai_offline_banner)
         bl.setContentsMargins(28, 14, 28, 14)
-        self.ai_offline_banner_lbl = QLabel("Windows 主机当前离线，等待推送数据。")
-        self.ai_offline_banner_lbl.setStyleSheet(f"color:{C_AMBER}; font-size:24px;")
+        self.ai_offline_banner_lbl = make_label("Windows 主机当前离线，等待推送数据。", 28, "amber")
         bl.addWidget(self.ai_offline_banner_lbl)
-        bl.addStretch(1)
         lay.addWidget(self.ai_offline_banner)
 
         # Section 1: 5h & Weekly quota pool cards
         pools_row = QHBoxLayout()
-        pools_row.setSpacing(24)
+        pools_row.setSpacing(20)
         self.ai_ov_pools = []
         for slot_name in DEFAULT_POOL_SLOTS:
             pc = QFrame()
             pc.setObjectName("Card")
             pl = QVBoxLayout(pc)
-            pl.setContentsMargins(32, 24, 32, 24)
+            pl.setContentsMargins(26, 26, 26, 26)
             pl.setSpacing(14)
 
             phead = QHBoxLayout()
-            pname = QLabel(slot_name)
-            pname.setStyleSheet(f"color:{C_TEXT}; font-size:28px; font-weight:700;")
-            psrc = QLabel("—")
-            psrc.setStyleSheet(f"color:{C_DIM}; font-size:20px;")
+            pname = make_label(slot_name, 32, "text", bold=True)
+            psrc = make_label("—", 28, "dim")
             phead.addWidget(pname)
             phead.addStretch(1)
             phead.addWidget(psrc)
@@ -978,51 +1012,44 @@ class DashboardWindow(QWidget):
 
             # 5h row
             r5 = QHBoxLayout()
-            l5 = QLabel("5 小时剩余")
-            l5.setStyleSheet(f"color:{C_MUTED}; font-size:22px;")
-            v5 = QLabel("--")
-            v5.setStyleSheet(f"color:{C_DIM}; font-family:'DejaVu Sans Mono',monospace; font-size:26px; font-weight:700;")
+            l5 = make_label("5 小时剩余", 28, "muted")
+            v5 = make_label("--", 34, "dim", bold=True, mono=True)
             r5.addWidget(l5)
             r5.addStretch(1)
             r5.addWidget(v5)
             pl.addLayout(r5)
-            b5 = QuotaBarWidget(18)
+            b5 = QuotaBarWidget(24)
             pl.addWidget(b5)
-            rs5 = QLabel("重置时间：—")
-            rs5.setStyleSheet(f"color:{C_DIM}; font-size:19px;")
+            rs5 = make_label("重置时间：—", 28, "dim")
             pl.addWidget(rs5)
 
             # Weekly row
             rw = QHBoxLayout()
-            lw = QLabel("每周剩余")
-            lw.setStyleSheet(f"color:{C_MUTED}; font-size:22px;")
-            vw = QLabel("--")
-            vw.setStyleSheet(f"color:{C_DIM}; font-family:'DejaVu Sans Mono',monospace; font-size:26px; font-weight:700;")
+            lw = make_label("每周剩余", 28, "muted")
+            vw = make_label("--", 34, "dim", bold=True, mono=True)
             rw.addWidget(lw)
             rw.addStretch(1)
             rw.addWidget(vw)
             pl.addLayout(rw)
-            bw = QuotaBarWidget(18)
+            bw = QuotaBarWidget(24)
             pl.addWidget(bw)
-            rsw = QLabel("重置时间：—")
-            rsw.setStyleSheet(f"color:{C_DIM}; font-size:19px;")
+            rsw = make_label("重置时间：—", 28, "dim")
             pl.addWidget(rsw)
 
             pools_row.addWidget(pc, 1)
-            self.ai_ov_pools.append((pname, psrc, v5, b5, rs5, vw, bw, rsw))
+            self.ai_ov_pools.append((psrc, v5, b5, rs5, vw, bw, rsw))
         lay.addLayout(pools_row)
 
         # Section 2: Token Usage (Period tabs + Summary + Bar Chart + Tool List)
         tok_card = QFrame()
         tok_card.setObjectName("Card")
         tl = QVBoxLayout(tok_card)
-        tl.setContentsMargins(36, 28, 36, 28)
+        tl.setContentsMargins(26, 26, 26, 26)
         tl.setSpacing(18)
 
         tab_row = QHBoxLayout()
         tab_row.setSpacing(14)
-        tt_lbl = QLabel("Token 用量统计")
-        tt_lbl.setStyleSheet(f"color:{C_TEXT}; font-size:28px; font-weight:700;")
+        tt_lbl = make_label("Token 用量统计", 34, "text", bold=True)
         tab_row.addWidget(tt_lbl)
         tab_row.addStretch(1)
         self.ai_tab_btns = {}
@@ -1036,10 +1063,10 @@ class DashboardWindow(QWidget):
 
         # Metrics row
         mrow = QHBoxLayout()
-        mrow.setSpacing(28)
-        self.ai_ov_total = self._make_kv_chip("总 Token", "—", C_TEXT)
-        self.ai_ov_reqs = self._make_kv_chip("请求次数", "—", C_SKY)
-        self.ai_ov_cost = self._make_kv_chip("预估费用", "—", C_GREEN)
+        mrow.setSpacing(20)
+        self.ai_ov_total = self._make_kv_chip("总 Token", "—", "text")
+        self.ai_ov_reqs = self._make_kv_chip("请求次数", "—", "sky")
+        self.ai_ov_cost = self._make_kv_chip("预估费用", "—", "green")
         mrow.addWidget(self.ai_ov_total[0], 1)
         mrow.addWidget(self.ai_ov_reqs[0], 1)
         mrow.addWidget(self.ai_ov_cost[0], 1)
@@ -1049,24 +1076,22 @@ class DashboardWindow(QWidget):
         tl.addWidget(self.ai_ov_stack)
 
         leg_row = QHBoxLayout()
-        leg_row.setSpacing(28)
+        leg_row.setSpacing(20)
         self.ai_ov_leg = {}
         for key, label, col in (
-            ("input", "输入", C_SKY),
-            ("output", "输出", C_PURPLE),
-            ("cache_read", "缓读", C_GREEN),
-            ("cache_write", "缓写", C_AMBER),
+            ("input", "输入", "sky"),
+            ("output", "输出", "purple"),
+            ("cache_read", "缓读", "green"),
+            ("cache_write", "缓写", "amber"),
         ):
-            ll = QLabel(f"● {label} —")
-            ll.setStyleSheet(f"color:{col}; font-family:'DejaVu Sans Mono',monospace; font-size:21px;")
+            ll = make_label(f"● {label} —", 28, col, mono=True)
             leg_row.addWidget(ll)
             self.ai_ov_leg[key] = (ll, label)
-        leg_row.addStretch(1)
         tl.addLayout(leg_row)
 
         bot_split = QHBoxLayout()
-        bot_split.setSpacing(28)
-        self.ai_ov_chart = MiniBarChartWidget(C_PURPLE)
+        bot_split.setSpacing(20)
+        self.ai_ov_chart = MiniBarChartWidget()
         self.ai_ov_chart.setMinimumHeight(210)
         bot_split.addWidget(self.ai_ov_chart, 3)
 
@@ -1086,31 +1111,28 @@ class DashboardWindow(QWidget):
         bl = QVBoxLayout(box)
         bl.setContentsMargins(24, 14, 24, 14)
         bl.setSpacing(4)
-        lk = QLabel(title)
-        lk.setStyleSheet(f"color:{C_MUTED}; font-size:20px;")
-        lv = QLabel(val)
-        lv.setStyleSheet(f"color:{color}; font-family:'DejaVu Sans Mono',monospace; font-size:32px; font-weight:700;")
+        lk = make_label(title, 28, "muted")
+        lv = make_label(val, 38, color, bold=True, mono=True)
         bl.addWidget(lk)
         bl.addWidget(lv)
         return box, lv
 
     def _build_device_overlay(self):
-        ov, lay, _, _ = self._make_overlay_shell("本机状态与趋势", C_SKY)
+        ov, lay, _, _ = self._make_overlay_shell("本机状态与趋势", "sky")
 
         top_row = QHBoxLayout()
-        top_row.setSpacing(28)
+        top_row.setSpacing(20)
 
         # Gauges card
         gc = QFrame()
         gc.setObjectName("Card")
         gl = QVBoxLayout(gc)
-        gl.setContentsMargins(36, 30, 36, 30)
-        gt = QLabel("实时资源占用")
-        gt.setStyleSheet(f"color:{C_MUTED}; font-size:26px; font-weight:600;")
+        gl.setContentsMargins(26, 26, 26, 26)
+        gt = make_label("实时资源占用", 32, "muted", bold=True)
         gl.addWidget(gt)
         rings = QHBoxLayout()
-        self.ov_cpu_ring = RingGauge("CPU", C_SKY)
-        self.ov_ram_ring = RingGauge("RAM", C_PURPLE)
+        self.ov_cpu_ring = RingGauge("CPU", "sky")
+        self.ov_ram_ring = RingGauge("RAM", "purple")
         rings.addWidget(self.ov_cpu_ring)
         rings.addWidget(self.ov_ram_ring)
         gl.addLayout(rings, 1)
@@ -1120,12 +1142,10 @@ class DashboardWindow(QWidget):
         spc = QFrame()
         spc.setObjectName("Card")
         sl = QVBoxLayout(spc)
-        sl.setContentsMargins(36, 30, 36, 30)
+        sl.setContentsMargins(26, 26, 26, 26)
         sh = QHBoxLayout()
-        st = QLabel("CPU 负载趋势（近 60 秒）")
-        st.setStyleSheet(f"color:{C_MUTED}; font-size:26px; font-weight:600;")
-        self.ov_cpu_pct = QLabel("0%")
-        self.ov_cpu_pct.setStyleSheet(f"color:{C_SKY}; font-family:'DejaVu Sans Mono',monospace; font-size:28px; font-weight:700;")
+        st = make_label("CPU 负载趋势（近 60 秒）", 32, "muted", bold=True)
+        self.ov_cpu_pct = make_label("0%", 28, "sky", bold=True, mono=True)
         sh.addWidget(st)
         sh.addStretch(1)
         sh.addWidget(self.ov_cpu_pct)
@@ -1134,10 +1154,8 @@ class DashboardWindow(QWidget):
         self.ov_spark.setMinimumHeight(240)
         sl.addWidget(self.ov_spark, 1)
         nr = QHBoxLayout()
-        self.ov_net_down = QLabel("↓ 0 KB/s")
-        self.ov_net_up = QLabel("↑ 0 KB/s")
-        self.ov_net_down.setStyleSheet(f"color:{C_MUTED}; font-family:'DejaVu Sans Mono',monospace; font-size:24px;")
-        self.ov_net_up.setStyleSheet(f"color:{C_MUTED}; font-family:'DejaVu Sans Mono',monospace; font-size:24px;")
+        self.ov_net_down = make_label("↓ 0 KB/s", 28, "muted", mono=True)
+        self.ov_net_up = make_label("↑ 0 KB/s", 28, "muted", mono=True)
         nr.addWidget(self.ov_net_down)
         nr.addStretch(1)
         nr.addWidget(self.ov_net_up)
@@ -1149,16 +1167,16 @@ class DashboardWindow(QWidget):
         hwc = QFrame()
         hwc.setObjectName("Card")
         hwl = QGridLayout(hwc)
-        hwl.setContentsMargins(42, 30, 42, 30)
-        hwl.setSpacing(22)
+        hwl.setContentsMargins(26, 26, 26, 26)
+        hwl.setSpacing(20)
         self.ov_hw_vals = {}
         specs = [
-            ("power", "电源状态", C_GREEN),
-            ("voltage", "电池电压", C_TEXT),
-            ("cycles", "循环次数", C_TEXT),
-            ("limit", "充电阈值", C_SKY),
-            ("mem", "内存占用", C_PURPLE),
-            ("disk", "根分区剩余", C_TEXT),
+            ("power", "电源状态", "green"),
+            ("voltage", "电池电压", "text"),
+            ("cycles", "循环次数", "text"),
+            ("limit", "充电阈值", "sky"),
+            ("mem", "内存占用", "purple"),
+            ("disk", "根分区剩余", "text"),
         ]
         for idx, (k, label, col) in enumerate(specs):
             box, lv = self._make_kv_chip(label, "--", col)
@@ -1201,25 +1219,24 @@ class DashboardWindow(QWidget):
     # ------------------------------------------------------------------
     def _build_drawer(self):
         self.backdrop = QWidget(self)
-        self.backdrop.setStyleSheet("background-color: rgba(0, 0, 0, 145);")
+        self.backdrop.setObjectName("Backdrop")
+        self.backdrop.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.backdrop.hide()
         self.backdrop.mousePressEvent = lambda e: self.close_drawer()
 
-        self.drawer_w = 820
+        self.drawer_w = 900
         self.drawer = QFrame(self)
         self.drawer.setObjectName("Drawer")
         self.drawer.hide()
 
         dl = QVBoxLayout(self.drawer)
-        dl.setContentsMargins(36, 42, 36, 36)
-        dl.setSpacing(24)
+        dl.setContentsMargins(26, 26, 26, 26)
+        dl.setSpacing(20)
 
         hdr = QHBoxLayout()
         htxt = QVBoxLayout()
-        htitle = QLabel("系统设置")
-        htitle.setStyleSheet(f"font-size:42px; font-weight:700; color:{C_TEXT};")
-        hsub = QLabel("PyQt6 模块化控制台 · config.json")
-        hsub.setStyleSheet(f"font-size:24px; color:{C_DIM};")
+        htitle = make_label("系统设置", 42, "text", bold=True)
+        hsub = make_label("显示、天气与电池保护", 28, "dim")
         htxt.addWidget(htitle)
         htxt.addWidget(hsub)
         hdr.addLayout(htxt)
@@ -1232,36 +1249,51 @@ class DashboardWindow(QWidget):
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        QScroller.grabGesture(scroll.viewport(), QScroller.ScrollerGestureType.LeftMouseButtonGesture)
         inner = QWidget()
         il = QVBoxLayout(inner)
         il.setContentsMargins(0, 0, 8, 0)
-        il.setSpacing(22)
+        il.setSpacing(20)
+
+        appearance = QFrame()
+        appearance.setObjectName("DrawerSection")
+        section = card_layout(appearance)
+        section.addWidget(make_label("主题外观", 32, "sky", bold=True))
+        swatches = QGridLayout()
+        swatches.setSpacing(14)
+        self.theme_buttons = {}
+        for index, theme in enumerate(THEMES.values()):
+            button = QPushButton(swatch_icon(theme), theme.title)
+            button.setIconSize(QSize(72, 40))
+            button.clicked.connect(lambda checked=False, name=theme.name: self.set_theme(name))
+            self.theme_buttons[theme.name] = button
+            swatches.addWidget(button, index // 2, index % 2)
+        section.addLayout(swatches)
+        il.addWidget(appearance)
 
         # Section 1: Backlight & Sleep
         sec1 = QFrame()
         sec1.setObjectName("DrawerSection")
         s1 = QVBoxLayout(sec1)
-        s1.setContentsMargins(32, 26, 32, 28)
+        s1.setContentsMargins(26, 26, 26, 26)
         s1.setSpacing(20)
-        t1 = QLabel("屏幕与背光策略")
-        t1.setStyleSheet(f"color:{C_SKY}; font-size:28px; font-weight:600;")
+        t1 = make_label("屏幕与背光策略", 32, "sky", bold=True)
         s1.addWidget(t1)
 
-        self.slider_lbl = QLabel(f"日间亮度：{self.config.get('brightness_pct', 55)}%")
-        self.slider_lbl.setStyleSheet(f"color:{C_TEXT}; font-size:28px;")
+        self.slider_lbl = make_label(f"日间亮度：{self.config.get('brightness_pct', 55)}%", 28, "text")
         s1.addWidget(self.slider_lbl)
 
         self.bright_slider = QSlider(Qt.Orientation.Horizontal)
         self.bright_slider.setRange(15, 100)
         self.bright_slider.setValue(int(self.config.get("brightness_pct", 55)))
-        self.bright_slider.setMinimumHeight(56)
+        self.bright_slider.setMinimumHeight(72)
         self.bright_slider.valueChanged.connect(self._on_brightness_changed)
         self.bright_slider.sliderReleased.connect(self._on_brightness_released)
         s1.addWidget(self.bright_slider)
 
         nrow = QHBoxLayout()
-        nl = QLabel(f"夜间自动息屏 ({self.config['night_start']}:00-{self.config['night_end']:02d}:00)")
-        nl.setStyleSheet(f"color:{C_TEXT}; font-size:26px;")
+        nl = make_label(f"夜间自动息屏 ({self.config['night_start']}:00-{self.config['night_end']:02d}:00)", 28, "text")
         self.night_sw = ToggleSwitch(self.config.get("night_auto_off", True))
         self.night_sw.toggled.connect(self._on_night_toggled)
         nrow.addWidget(nl)
@@ -1274,10 +1306,9 @@ class DashboardWindow(QWidget):
         sec_wx = QFrame()
         sec_wx.setObjectName("DrawerSection")
         swx = QVBoxLayout(sec_wx)
-        swx.setContentsMargins(32, 24, 32, 26)
+        swx.setContentsMargins(26, 26, 26, 26)
         swx.setSpacing(16)
-        twx = QLabel("天气城市（Open-Meteo）")
-        twx.setStyleSheet(f"color:{C_SKY}; font-size:28px; font-weight:600;")
+        twx = make_label("天气城市（Open-Meteo）", 32, "sky", bold=True)
         swx.addWidget(twx)
         cgrid = QGridLayout()
         cgrid.setSpacing(14)
@@ -1295,14 +1326,12 @@ class DashboardWindow(QWidget):
         sec2 = QFrame()
         sec2.setObjectName("DrawerSection")
         s2 = QVBoxLayout(sec2)
-        s2.setContentsMargins(32, 26, 32, 28)
+        s2.setContentsMargins(26, 26, 26, 26)
         s2.setSpacing(18)
-        t2 = QLabel("电池保护（硬件阈值）")
-        t2.setStyleSheet(f"color:{C_GREEN}; font-size:28px; font-weight:600;")
+        t2 = make_label("电池保护（硬件阈值）", 32, "green", bold=True)
         s2.addWidget(t2)
         brow = QHBoxLayout()
-        bl = QLabel("70% 恢复 → 80% 停充")
-        bl.setStyleSheet(f"color:{C_TEXT}; font-size:26px;")
+        bl = make_label("70% 恢复 → 80% 停充", 28, "text")
         self.bat_sw = ToggleSwitch(self.config.get("battery_limit_enabled", True))
         self.bat_sw.toggled.connect(self._on_bat_toggled)
         brow.addWidget(bl)
@@ -1315,21 +1344,19 @@ class DashboardWindow(QWidget):
         sec3 = QFrame()
         sec3.setObjectName("DrawerSection")
         s3 = QVBoxLayout(sec3)
-        s3.setContentsMargins(32, 24, 32, 26)
+        s3.setContentsMargins(26, 26, 26, 26)
         s3.setSpacing(14)
-        t3 = QLabel("数据接口状态（端口 17832）")
-        t3.setStyleSheet(f"color:{C_AMBER}; font-size:26px; font-weight:600;")
+        t3 = make_label(f"数据接口状态（端口 {self.config['api_port']}）", 32, "amber", bold=True)
         s3.addWidget(t3)
         for name, state in (
             ("天气预报 (Open-Meteo)", "已启用"),
             ("AI 5h/周额度 (PUT /v1/ai-usage)", "已就绪"),
-            ("待办事项 (PUT /v1/todos)", "预留"),
+            ("待办事项 (PUT /v1/todos)", "已就绪"),
+            ("主题外观 (PUT /v1/theme)", "已就绪"),
         ):
             r = QHBoxLayout()
-            lk = QLabel(name)
-            lk.setStyleSheet(f"color:{C_TEXT}; font-size:24px;")
-            lv = QLabel(state)
-            lv.setStyleSheet(f"color:{C_DIM}; font-size:22px;")
+            lk = make_label(name, 28, "text")
+            lv = make_label(state, 28, "dim")
             r.addWidget(lk)
             r.addStretch(1)
             r.addWidget(lv)
@@ -1340,7 +1367,6 @@ class DashboardWindow(QWidget):
         sleep_btn.setObjectName("SleepBtn")
         sleep_btn.clicked.connect(self.sleep_now)
         il.addWidget(sleep_btn)
-        il.addStretch(1)
 
         scroll.setWidget(inner)
         dl.addWidget(scroll, 1)
@@ -1408,21 +1434,35 @@ class DashboardWindow(QWidget):
             save_config(self.config)
         except Exception:
             pass
-        self.wx_title_lbl.setText(f"天气 · {city}")
+        self.weather_data = None
+        self.weather_state = "loading"
+        self._render_weather_card()
+        self._render_weather_overlay()
         self._update_city_buttons()
-        set_pill_style(self.wx_pill, "更新中", "PillCached")
-        set_pill_style(self.wx_ov_pill, "更新中", "PillCached")
         self.refresh_weather()
 
+    def _weather_key(self):
+        return tuple(self.config.get(key) for key in ("weather_city", "weather_lat", "weather_lon"))
+
     def refresh_weather(self):
-        self.weather_worker.fetch_async(
-            self.config.get("weather_city", "南通"),
-            self.config.get("weather_lat"),
-            self.config.get("weather_lon"),
-            tz_offset=self._tz_offset(),
-        )
+        if self._weather_request is not None:
+            return
+        self._weather_request = self._weather_key()
+        set_pill_style(self.wx_pill, "更新中", "PillCached")
+        set_pill_style(self.wx_ov_pill, "更新中", "PillCached")
+        self.weather_worker.fetch_async(*self._weather_request, tz_offset=self._tz_offset())
+
+    def _obsolete_weather_request(self):
+        # The worker accepts one query at a time. Coalesce taps into the latest city.
+        request, self._weather_request = self._weather_request, None
+        if request is not None and request != self._weather_key():
+            QTimer.singleShot(50, self.refresh_weather)
+            return True
+        return False
 
     def _on_weather_updated(self, snap: dict):
+        if self._obsolete_weather_request():
+            return
         self.weather_data = snap
         city = snap.get("city", self.config.get("weather_city", "南通"))
         if snap.get("freshness") == "current" and (
@@ -1440,75 +1480,70 @@ class DashboardWindow(QWidget):
             self._render_weather_overlay()
 
     def _on_weather_error(self, msg: str):
+        # A cache hit emits both weather_updated and weather_error, in that order.
+        if self._weather_request is None or self._obsolete_weather_request():
+            return
         if not self.weather_data:
-            set_pill_style(self.wx_pill, "离线", "PillOffline")
-            set_pill_style(self.wx_ov_pill, "离线", "PillOffline")
-            self.wx_desc_lbl.setText("暂不可达")
-            self.wx_updated_lbl.setText("稍后自动重试")
+            self.weather_state = "offline"
+            self._render_weather_card()
+            self._render_weather_overlay()
 
     def _render_weather_card(self):
-        d = self.weather_data
-        if not d:
-            return
-        self.wx_title_lbl.setText(f"天气 · {d.get('city', '南通')}")
-        if d.get("freshness") == "current":
-            set_pill_style(self.wx_pill, "实时", "PillOnline")
-        else:
-            set_pill_style(self.wx_pill, "已缓存", "PillCached")
-
-        render_qta_icon(self.wx_icon_lbl, d.get("icon"), d.get("color", C_SKY), 84, "☀")
+        d = self.weather_data or {}
+        city = d.get("city") or self.config["weather_city"]
+        self.wx_title_lbl.setText(self.wx_title_lbl.fontMetrics().elidedText(
+            f"天气 · {city}", Qt.TextElideMode.ElideRight, 700
+        ))
+        state = "loading" if self._weather_request else d.get("freshness", self.weather_state)
+        text, style = {
+            "current": ("实时", "PillOnline"), "cached": ("已缓存", "PillCached"),
+            "loading": ("更新中", "PillCached"), "offline": ("离线", "PillOffline"),
+        }[state]
+        set_pill_style(self.wx_pill, text, style)
+        weather_icon(self.wx_icon_lbl, d, self.theme, 120)
         temp = d.get("temp")
         self.wx_temp_lbl.setText(f"{temp}°" if temp is not None else "--°")
-        self.wx_desc_lbl.setText(d.get("desc", "—"))
-        self.wx_updated_lbl.setText(f"更新 {d.get('updated_hhmm', '--:--')}")
+        self.wx_desc_lbl.setText(d.get("desc", "暂不可达" if state == "offline" else "读取中"))
+        self.wx_updated_lbl.setText(f"更新 {d['updated_hhmm']}" if d.get("updated_hhmm") else "Open-Meteo")
+        feels, humidity, wind = (d[k] if d.get(k) is not None else "--"
+                                 for k in ("feels_like", "humidity", "wind_kmh"))
+        self.wx_meta_lbl.setText(f"体感 {feels}°    ·    湿度 {humidity}%    ·    风速 {wind} km/h")
+        self.sunrise_lbl.setText(f"日出 {d.get('sunrise', '--:--')}")
+        self.sunset_lbl.setText(f"日落 {d.get('sunset', '--:--')}")
+        for index, (icon, temps) in enumerate(self.wx_mini):
+            self._forecast_day(index, icon, temps, 54)
 
-        feels = d.get("feels_like")
-        hum = d.get("humidity")
-        wind = d.get("wind_kmh")
-        self.wx_meta_lbl.setText(
-            f"体感 {feels if feels is not None else '--'}° · 湿度 {hum if hum is not None else '--'}% · 风速 {wind if wind is not None else '--'} km/h"
-        )
-        tmin, tmax = d.get("today_min"), d.get("today_max")
-        self.wx_range_lbl.setText(
-            f"今日 {tmin if tmin is not None else '--'}° ~ {tmax if tmax is not None else '--'}°"
-        )
+    def _forecast_day(self, index, icon, temps, size):
+        daily = (self.weather_data or {}).get("daily") or []
+        item = daily[index] if index < len(daily) else {}
+        weather_icon(icon, item, self.theme, size)
+        low, high = (item[k] if item.get(k) is not None else "--" for k in ("min", "max"))
+        temps.setText(f"{low}° / {high}°")
+        return item
 
     def _render_weather_overlay(self):
-        d = self.weather_data
-        city = self.config.get("weather_city", "南通")
-        self.wx_ov_title.setText(f"天气预报 · {city}")
-        if not d:
-            return
-        if d.get("freshness") == "current":
-            set_pill_style(self.wx_ov_pill, f"实时 · {d.get('updated_hhmm', '')}", "PillOnline")
-        else:
-            set_pill_style(self.wx_ov_pill, f"已缓存 · {d.get('updated_hhmm', '')}", "PillCached")
-
-        render_qta_icon(self.wx_ov_icon, d.get("icon"), d.get("color", C_SKY), 108, "☀")
-        temp = d.get("temp")
-        self.wx_ov_temp.setText(f"{temp}°C" if temp is not None else "--°C")
-        self.wx_ov_desc.setText(d.get("desc", "—"))
-        feels = d.get("feels_like")
-        hum = d.get("humidity")
-        wind = d.get("wind_kmh")
-        self.wx_ov_meta.setText(
-            f"体感 {feels if feels is not None else '--'}° · 湿度 {hum if hum is not None else '--'}% · 风速 {wind if wind is not None else '--'} km/h"
-        )
-        self.wx_ov_sun.setText(f"日出 {d.get('sunrise', '—')} · 日落 {d.get('sunset', '—')}")
-
-        daily = d.get("daily") or []
-        for idx, (dl, ic, ds, rg) in enumerate(self.wx_fc_cards):
-            if idx < len(daily):
-                item = daily[idx]
-                dl.setText(item.get("label", "--"))
-                render_qta_icon(ic, item.get("icon"), item.get("color", C_SKY), 56, "☀")
-                ds.setText(item.get("desc", "--"))
-                mn, mx = item.get("min"), item.get("max")
-                rg.setText(f"{mn if mn is not None else '--'}° / {mx if mx is not None else '--'}°")
-            else:
-                dl.setText("--")
-                ds.setText("--")
-                rg.setText("--° / --°")
+        d = self.weather_data or {}
+        city = d.get("city") or self.config["weather_city"]
+        self.wx_ov_title.setText(self.wx_ov_title.fontMetrics().elidedText(
+            f"天气预报 · {city}", Qt.TextElideMode.ElideRight, 1050
+        ))
+        status = self.wx_pill.text()
+        if d.get("updated_hhmm"):
+            status += f" · {d['updated_hhmm']}"
+        set_pill_style(self.wx_ov_pill, status, self.wx_pill.objectName())
+        weather_icon(self.wx_ov_icon, d, self.theme, 120)
+        self.wx_ov_temp.setText(self.wx_temp_lbl.text() + "C")
+        self.wx_ov_desc.setText(self.wx_desc_lbl.text())
+        self.wx_ov_meta.setText(self.wx_meta_lbl.text())
+        self.wx_ov_sun.setText(f"{self.sunrise_lbl.text()} · {self.sunset_lbl.text()}")
+        for index, fields in enumerate(self.wx_fc_cards):
+            day, date, icon, desc, temps, rise, sunset = fields
+            item = self._forecast_day(index, icon, temps, 116)
+            day.setText(item.get("label", ("今天", "明天", "后天", "第 4 天", "第 5 天")[index]))
+            date.setText(item.get("date", "--/--")[-5:].replace("-", "/"))
+            desc.setText(item.get("desc", "--"))
+            rise.setText(f"日出 {item.get('sunrise', '--:--')}")
+            sunset.setText(f"日落 {item.get('sunset', '--:--')}")
 
     def _on_city_change_requested(self, city: str, lat, lon):
         self.select_city(city, lat, lon)
@@ -1534,68 +1569,24 @@ class DashboardWindow(QWidget):
 
     def _render_ai_card(self):
         online = self._ai_is_online()
-        d = self.ai_data if isinstance(self.ai_data, dict) else None
-        tz_off = self._tz_offset()
-
-        if online and d:
-            hhmm = fmt_reset_ts(d.get("received_epoch"), tz_off, include_date=False)
+        self.ai_online = online
+        data = self.ai_data if isinstance(self.ai_data, dict) else {}
+        if online:
+            hhmm = fmt_reset_ts(data.get("received_epoch"), self._tz_offset())
             set_pill_style(self.ai_status_pill, f"在线 · {hhmm}", "PillOnline")
         else:
             set_pill_style(self.ai_status_pill, "主机离线", "PillOffline")
 
-        quotas = (d or {}).get("quotas") or []
-        if not quotas:
-            self.ai_quota_container.hide()
-            self.ai_empty_lbl.show()
-            if d and d.get("received_epoch"):
-                ts_s = fmt_reset_ts(d.get("received_epoch"), tz_off, include_date=True)
-                self.ai_empty_lbl.setText(f"等待 5h / 周额度推送（缓存 {ts_s}）")
-            else:
-                self.ai_empty_lbl.setText("等待主机推送 5h / 周额度数据")
-        else:
-            self.ai_empty_lbl.hide()
-            self.ai_quota_container.show()
-            for idx, (name_lbl, bar_5h, pct_5h, bar_wk, pct_wk) in enumerate(self.ai_pool_rows):
-                if idx < len(quotas):
-                    q = quotas[idx]
-                    name_lbl.setText(str(q.get("name") or q.get("id") or DEFAULT_POOL_SLOTS[idx]))
-                    p5 = q.get("remaining_5h_pct")
-                    pw = q.get("remaining_weekly_pct")
-                    bar_5h.set_percent(p5)
-                    bar_wk.set_percent(pw)
-                    pct_5h.setText(f"{int(round(p5))}%" if p5 is not None else "—")
-                    pct_wk.setText(f"{int(round(pw))}%" if pw is not None else "—")
-                    pct_5h.setStyleSheet(
-                        f"color:{quota_color(p5)}; font-family:'DejaVu Sans Mono',monospace; font-size:21px; font-weight:700;"
-                    )
-                    pct_wk.setStyleSheet(
-                        f"color:{quota_color(pw)}; font-family:'DejaVu Sans Mono',monospace; font-size:21px; font-weight:700;"
-                    )
-                else:
-                    name_lbl.setText(DEFAULT_POOL_SLOTS[idx] if idx < len(DEFAULT_POOL_SLOTS) else "—")
-                    bar_5h.set_percent(None)
-                    bar_wk.set_percent(None)
-                    pct_5h.setText("—")
-                    pct_wk.setText("—")
-                    pct_5h.setStyleSheet(f"color:{C_DIM}; font-family:'DejaVu Sans Mono',monospace; font-size:21px; font-weight:700;")
-                    pct_wk.setStyleSheet(f"color:{C_DIM}; font-family:'DejaVu Sans Mono',monospace; font-size:21px; font-weight:700;")
+        for row, pool in zip(self.ai_pool_rows, quota_slots(data if online else {})):
+            bar5, pct5, barw, pctw = row
+            set_quota(bar5, pct5, pool.get("remaining_5h_pct"))
+            set_quota(barw, pctw, pool.get("remaining_weekly_pct"))
 
-        today = ((d or {}).get("windows") or {}).get("today") or {}
-        if today:
-            self.ai_tok_bar.set_values(
-                today.get("input", 0),
-                today.get("output", 0),
-                today.get("cache_read", 0),
-                today.get("cache_write", 0),
-            )
-            tot_s = fmt_tokens(today.get("total_tokens"))
-            reqs = today.get("requests")
-            req_s = f"{reqs} 次" if reqs is not None else "— 次"
-            suffix = "" if online else " (缓存)"
-            self.ai_tok_summary.setText(f"今日 {tot_s} · {req_s}{suffix}")
-        else:
-            self.ai_tok_bar.set_values(0, 0, 0, 0)
-            self.ai_tok_summary.setText("今日 — · — 次")
+        today = (data.get("windows") or {}).get("today") or {}
+        self.ai_tok_bar.set_values(*(today.get(key) for key in ("input", "output", "cache_read", "cache_write")))
+        self.ai_tok_summary.setText(f"今日 Token  {fmt_tokens(today.get('total_tokens'))}")
+        suffix = " · 缓存" if today and not online else ""
+        self.ai_requests.setText(f"{today.get('requests', '—')} 次{suffix}")
 
     def _render_ai_overlay(self):
         online = self._ai_is_online()
@@ -1615,36 +1606,15 @@ class DashboardWindow(QWidget):
             else:
                 self.ai_offline_banner_lbl.setText("Windows 主机尚未推送数据（接口：PUT /v1/ai-usage）")
 
-        quotas = (d or {}).get("quotas") or []
-        for idx, (pname, psrc, v5, b5, rs5, vw, bw, rsw) in enumerate(self.ai_ov_pools):
-            if idx < len(quotas):
-                q = quotas[idx]
-                pname.setText(str(q.get("name") or q.get("id") or "—"))
-                src = str(q.get("source") or "")
-                stale_tag = " · 过期" if q.get("is_stale") else ""
-                psrc.setText(f"{src}{stale_tag}" if src else "—")
-                p5 = q.get("remaining_5h_pct")
-                pw = q.get("remaining_weekly_pct")
-                v5.setText(f"{int(round(p5))}%" if p5 is not None else "—")
-                v5.setStyleSheet(f"color:{quota_color(p5)}; font-family:'DejaVu Sans Mono',monospace; font-size:26px; font-weight:700;")
-                b5.set_percent(p5)
-                rs5.setText(f"重置时间：{fmt_reset_ts(q.get('reset_5h_epoch'), tz_off, include_date=False)}")
-
-                vw.setText(f"{int(round(pw))}%" if pw is not None else "—")
-                vw.setStyleSheet(f"color:{quota_color(pw)}; font-family:'DejaVu Sans Mono',monospace; font-size:26px; font-weight:700;")
-                bw.set_percent(pw)
-                rsw.setText(f"重置时间：{fmt_reset_ts(q.get('reset_weekly_epoch'), tz_off, include_date=True)}")
-            else:
-                pname.setText(DEFAULT_POOL_SLOTS[idx] if idx < len(DEFAULT_POOL_SLOTS) else "—")
-                psrc.setText("待接入")
-                v5.setText("—")
-                v5.setStyleSheet(f"color:{C_DIM}; font-family:'DejaVu Sans Mono',monospace; font-size:26px; font-weight:700;")
-                b5.set_percent(None)
-                rs5.setText("重置时间：—")
-                vw.setText("—")
-                vw.setStyleSheet(f"color:{C_DIM}; font-family:'DejaVu Sans Mono',monospace; font-size:26px; font-weight:700;")
-                bw.set_percent(None)
-                rsw.setText("重置时间：—")
+        for row, pool in zip(self.ai_ov_pools, quota_slots(d or {})):
+            source, v5, b5, rs5, vw, bw, rsw = row
+            src = str(pool.get("source") or ("—" if pool else "待接入"))
+            stale = " · 过期" if pool.get("is_stale") else ""
+            source.setText(source.fontMetrics().elidedText(src + stale, Qt.TextElideMode.ElideRight, 280))
+            set_quota(b5, v5, pool.get("remaining_5h_pct"))
+            set_quota(bw, vw, pool.get("remaining_weekly_pct"))
+            rs5.setText(f"重置时间：{fmt_reset_ts(pool.get('reset_5h_epoch'), tz_off)}")
+            rsw.setText(f"重置时间：{fmt_reset_ts(pool.get('reset_weekly_epoch'), tz_off, include_date=True)}")
 
         win = ((d or {}).get("windows") or {}).get(self.ai_period) or {}
         self.ai_ov_total[1].setText(fmt_tokens(win.get("total_tokens")))
@@ -1674,23 +1644,20 @@ class DashboardWindow(QWidget):
                 w.deleteLater()
         tools = win.get("tools") or []
         if not tools:
-            empty = QLabel("暂无工具分布明细")
-            empty.setStyleSheet(f"color:{C_DIM}; font-size:22px;")
+            empty = make_label("暂无工具分布明细", 28, "dim")
             self.ai_ov_tools_box.addWidget(empty)
         else:
             for t in tools[:5]:
                 row = QWidget()
                 rl = QHBoxLayout(row)
                 rl.setContentsMargins(0, 2, 0, 2)
-                tn = QLabel(str(t.get("name", "—")))
-                tn.setStyleSheet(f"color:{C_TEXT}; font-size:23px; font-weight:600;")
-                tv = QLabel(f"{fmt_tokens(t.get('total_tokens'))} · {t.get('requests', 0)}次")
-                tv.setStyleSheet(f"color:{C_MUTED}; font-family:'DejaVu Sans Mono',monospace; font-size:21px;")
+                tn = make_label("", 28, bold=True)
+                tn.setText(tn.fontMetrics().elidedText(str(t.get("name", "—")), Qt.TextElideMode.ElideRight, 360))
+                tv = make_label(f"{fmt_tokens(t.get('total_tokens'))} · {t.get('requests', 0)}次", 28, "muted", mono=True)
                 rl.addWidget(tn)
                 rl.addStretch(1)
                 rl.addWidget(tv)
                 self.ai_ov_tools_box.addWidget(row)
-        self.ai_ov_tools_box.addStretch(1)
 
     # ------------------------------------------------------------------
     # Todo Board (Reserved)
@@ -1700,33 +1667,27 @@ class DashboardWindow(QWidget):
         self._render_todo_card()
 
     def _render_todo_card(self):
-        while self.todo_body.count():
-            child = self.todo_body.takeAt(0)
-            w = child.widget()
-            if w:
-                w.deleteLater()
-        if not self.todos:
+        hints = ("待接入待办清单", "可接入 Obsidian 任务", "接收主机推送", "显示任务完成状态")
+        if self.todos:
+            done_count = sum(bool(t.get("done")) for t in self.todos if isinstance(t, dict))
+            set_pill_style(self.td_pill, f"{len(self.todos)} 项", "PillOnline")
+            more = f" · 另有 {len(self.todos) - 4} 项" if len(self.todos) > 4 else ""
+            self.todo_footer.setText(f"已完成 {done_count} / {len(self.todos)}{more}")
+        else:
             set_pill_style(self.td_pill, "预留", "PillReserved")
-            p1 = QLabel("待办事项板 · 预留模块")
-            p1.setStyleSheet(f"color:{C_MUTED}; font-size:26px; font-weight:600;")
-            p2 = QLabel("后续可接入日常待办清单\n或同步 Obsidian 任务")
-            p2.setStyleSheet(f"color:{C_DIM}; font-size:22px;")
-            self.todo_body.addStretch(1)
-            self.todo_body.addWidget(p1)
-            self.todo_body.addWidget(p2)
-            self.todo_body.addStretch(1)
-            return
+            self.todo_footer.setText("接口  ·  PUT /v1/todos")
 
-        set_pill_style(self.td_pill, f"{len(self.todos)} 项", "PillOnline")
-        for item in self.todos[:4]:
-            title = item.get("title", str(item)) if isinstance(item, dict) else str(item)
-            done = bool(item.get("done", False)) if isinstance(item, dict) else False
-            prefix = "☑ " if done else "☐ "
-            col = C_DIM if done else C_TEXT
-            lbl = QLabel(prefix + title)
-            lbl.setStyleSheet(f"color:{col}; font-size:24px;")
-            self.todo_body.addWidget(lbl)
-        self.todo_body.addStretch(1)
+        for index, (check, title) in enumerate(self.todo_rows):
+            item = self.todos[index] if index < len(self.todos) else None
+            done = isinstance(item, dict) and bool(item.get("done"))
+            set_pill_style(check, "✓" if done else "", "Checked" if done else "Check")
+            if item is None:
+                text = hints[index] if not self.todos else "—"
+            else:
+                text = str(item.get("title", "—") if isinstance(item, dict) else item)
+            set_tone(title, "muted" if done or item is None else "text")
+            text = " ".join(text.split())
+            title.setText(title.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, 980))
 
     # ------------------------------------------------------------------
     # Device detail overlay
@@ -1850,17 +1811,13 @@ class DashboardWindow(QWidget):
         self.hh_lbl.setText(now.strftime("%H"))
         self.mm_lbl.setText(now.strftime("%M"))
         self.ss_lbl.setText(now.strftime("%S"))
-        self.colon_lbl.setStyleSheet(
-            f"font-family:'DejaVu Sans Mono',monospace; font-weight:700; font-size:158px; "
-            f"color:{C_SKY if now.second % 2 == 0 else '#1e3a56'}; padding-bottom:18px;"
-        )
         self.date_lbl.setText(f"{now.year}年{now.month}月{now.day}日")
         self.weekday_lbl.setText(WEEKDAYS_CN[now.weekday()])
 
     def update_stats(self):
         self.sampler.tick()
         bat_cap, bat_status, bat_temp, _, _, _, bat_online = get_battery_info()
-        _, ram_used, _ = get_mem_info()
+        ram_pct, ram_used, _ = get_mem_info()
         free_str = get_free_storage()
         up_str = get_uptime()
 
@@ -1877,14 +1834,17 @@ class DashboardWindow(QWidget):
         self.stat_labels["mem"].setText(f"{ram_used}M")
         self.stat_labels["disk"].setText(free_str)
         self.stat_labels["up"].setText(up_str)
-        self.dev_cpu_mini.setText(f"CPU {self.sampler.cpu_pct}%")
+        self.stat_labels["cpu"].setText(f"{self.sampler.cpu_pct}%")
+        self.stat_bars["cpu"].set_percent(self.sampler.cpu_pct)
+        self.stat_bars["mem"].set_percent(ram_pct)
 
-        # Keep AI online/offline badge accurate as timeout elapses
-        self._render_ai_card()
         if self.active_overlay == "device":
             self._render_device_overlay()
-        elif self.active_overlay == "ai":
-            self._render_ai_overlay()
+        # Avoid rebuilding the chart and tools on every sample.
+        if self._ai_is_online() != self.ai_online:
+            self._render_ai_card()
+            if self.active_overlay == "ai":
+                self._render_ai_overlay()
 
     def closeEvent(self, event):
         self.keys.stop()
@@ -1892,47 +1852,44 @@ class DashboardWindow(QWidget):
         super().closeEvent(event)
 
 
-class RotatedHost(QGraphicsView):
-    """Host 2048x1536 landscape dashboard on native 1536x2048 portrait linuxfb (-90 deg)."""
-
+class DashboardHost(QGraphicsView):
     def __init__(self, widget):
         super().__init__()
-        self.setWindowFlags(Qt.WindowType.FramelessWindowHint)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.setViewportMargins(0, 0, 0, 0)
-        self.setBackgroundBrush(QColor(C_BG))
         self.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
-        self.setCursor(Qt.CursorShape.BlankCursor)
-        self.setStyleSheet("border: 0px; margin: 0px; padding: 0px; background: #0b0f19;")
-
         scene = QGraphicsScene(0, 0, 2048, 1536, self)
-        scene.setBackgroundBrush(QColor(C_BG))
         scene.addWidget(widget)
         self.setScene(scene)
         self.setSceneRect(0, 0, 2048, 1536)
+        widget.theme_changed.connect(self.apply_theme)
+        self.apply_theme(widget.theme)
+
+    def apply_theme(self, theme):
+        self.setBackgroundBrush(QColor(theme.bg))
+        self.scene().setBackgroundBrush(QColor(theme.bg))
+        self.viewport().update()
+
+
+class RotatedHost(DashboardHost):
+    """Host 2048x1536 landscape dashboard on native 1536x2048 portrait linuxfb (-90 deg)."""
+
+    def __init__(self, widget):
+        super().__init__(widget)
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint)
+        self.setViewportMargins(0, 0, 0, 0)
+        self.setCursor(Qt.CursorShape.BlankCursor)
         self.rotate(-90)
         self.centerOn(1024, 768)
 
 
-class DesktopPreviewHost(QGraphicsView):
+class DesktopPreviewHost(DashboardHost):
     """Scaled 1024x768 landscape preview window for desktop development."""
 
     def __init__(self, widget):
-        super().__init__()
+        super().__init__(widget)
         self.setWindowTitle("iPad mini 2 Dashboard — Preview (50%)")
-        self.setFrameShape(QFrame.Shape.NoFrame)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.setBackgroundBrush(QColor(C_BG))
-        self.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
-
-        scene = QGraphicsScene(0, 0, 2048, 1536, self)
-        scene.setBackgroundBrush(QColor(C_BG))
-        scene.addWidget(widget)
-        self.setScene(scene)
-        self.setSceneRect(0, 0, 2048, 1536)
         self.scale(0.5, 0.5)
         self.resize(1024, 768)
 
@@ -1941,7 +1898,6 @@ def main():
     signal.signal(signal.SIGTERM, lambda s, f: QApplication.quit())
     signal.signal(signal.SIGINT, lambda s, f: QApplication.quit())
     app = QApplication(sys.argv)
-    app.setStyleSheet(APP_QSS)
     win = DashboardWindow()
     wf = WakeEventFilter(win)
     app.installEventFilter(wf)
