@@ -69,16 +69,21 @@ def draw_icon(path):
 
 
 class WindowsTray:
-    def __init__(self, icon_path, *, on_open, on_push, on_open_logs, on_exit):
+    def __init__(self, icon_path, *, on_open, on_push, on_open_logs, on_exit, on_telemetry=None):
         self.icon_path = icon_path
         self.on_open = on_open
         self.on_exit = on_exit
-        self.menu_items = (
+        items = [
             (1, "打开控制台", on_open),
             (2, "立即推送 AI 额度", on_push),
+        ]
+        if on_telemetry is not None:
+            items.append((5, "立即抓取遥测", on_telemetry))
+        items.extend([
             (3, "打开日志目录", on_open_logs),
             (4, "退出后台程序", on_exit),
-        )
+        ])
+        self.menu_items = tuple(items)
         self.tooltip = TITLE
         self.hwnd = None
         self.menu_owner = None

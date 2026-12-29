@@ -1,6 +1,7 @@
 """Collect Windows host usage and send it to the iPad dashboard."""
 
 import argparse
+import base64
 from collections import Counter, defaultdict, deque
 from contextlib import closing, contextmanager
 from dataclasses import asdict
@@ -28,8 +29,144 @@ import webbrowser
 
 LOG_DIR = Path(__file__).resolve().parents[1] / "logs"
 UI_FILE = Path(__file__).with_name("host_ui.html")
-DEFAULT_CONFIG = {"host": "192.168.66.7", "port": 17832, "interval": 120}
+DEFAULT_CONFIG = {
+    "host": "192.168.66.7",
+    "port": 17832,
+    "interval": 120,
+    "telemetry_enabled": True,
+    "telemetry_interval": 300,
+    "ssh_user": "tablet",
+}
 CONFIG_FILE = "host-agent-config.json"
+
+REMOTE_TELEMETRY_PY = r"""
+import json, os, re, subprocess
+from datetime import datetime, timezone
+
+def rd(p, d=""):
+    try:
+        with open(p, "r") as f:
+            return f.read().strip()
+    except OSError:
+        return d
+
+def rdi(p, d=None):
+    try:
+        return int(rd(p))
+    except (TypeError, ValueError):
+        return d
+
+def statvfs_gb(path):
+    try:
+        s = os.statvfs(path)
+        return round((s.f_bavail * s.f_frsize) / (1024 ** 3), 2)
+    except OSError:
+        return None
+
+def statvfs_pct(path):
+    try:
+        s = os.statvfs(path)
+        tot = s.f_blocks * s.f_frsize
+        if tot <= 0:
+            return None
+        used = (s.f_blocks - s.f_bfree) * s.f_frsize
+        return round(used * 100.0 / tot, 1)
+    except OSError:
+        return None
+
+mem = {}
+try:
+    with open("/proc/meminfo") as f:
+        for line in f:
+            p = line.split()
+            if len(p) >= 2:
+                mem[p[0].rstrip(":")] = int(p[1])
+except OSError:
+    pass
+
+total_mb = round(mem.get("MemTotal", 0) / 1024, 1)
+avail_mb = round(mem.get("MemAvailable", mem.get("MemFree", 0)) / 1024, 1)
+swap_used_mb = round((mem.get("SwapTotal", 0) - mem.get("SwapFree", 0)) / 1024, 1)
+
+dash_pid, dash_rss_mb = None, None
+try:
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        cmd = rd(f"/proc/{pid}/cmdline", "")
+        if "dash_qt.py" in cmd:
+            dash_pid = int(pid)
+            st = rd(f"/proc/{pid}/status", "")
+            m = re.search(r"VmRSS:\s+(\d+)\s+kB", st)
+            if m:
+                dash_rss_mb = round(int(m.group(1)) / 1024, 1)
+            break
+except OSError:
+    pass
+
+alerts = []
+try:
+    dm = subprocess.check_output(["dmesg"], stderr=subprocess.DEVNULL, timeout=4).decode("utf-8", "replace")
+    pat = re.compile(r"I/O error|RTKit crashed|I/O stuck|EXT4-fs|tristar|charger|Out of memory|oom-kill|panic", re.I)
+    alerts = [ln for ln in dm.splitlines() if pat.search(ln) and "PANICLOG not yet written" not in ln][-15:]
+except Exception:
+    pass
+
+dash_log = []
+try:
+    with open("/var/log/ipad-dash.log", "r", encoding="utf-8", errors="replace") as f:
+        dash_log = [ln.rstrip() for ln in f.readlines() if ln.strip()][-5:]
+except OSError:
+    pass
+
+up_s = None
+try:
+    up_s = round(float(rd("/proc/uptime", "0").split()[0]), 1)
+except ValueError:
+    pass
+
+bat = "/sys/class/power_supply/battery"
+chg = "/sys/class/power_supply/lightning"
+obj = {
+    "ts": datetime.now(timezone.utc).isoformat(),
+    "reachable": True,
+    "uptime_s": up_s,
+    "loadavg": rd("/proc/loadavg", ""),
+    "battery": {
+        "capacity": rdi(f"{bat}/capacity"),
+        "status": rd(f"{bat}/status"),
+        "voltage_uv": rdi(f"{bat}/voltage_now"),
+        "current_ua": rdi(f"{bat}/current_now"),
+        "temp_deci_c": rdi(f"{bat}/temp"),
+        "start_thr": rdi(f"{bat}/charge_control_start_threshold"),
+        "end_thr": rdi(f"{bat}/charge_control_end_threshold"),
+    },
+    "charger": {
+        "online": rdi(f"{chg}/online"),
+        "usb_type": rd(f"{chg}/usb_type"),
+        "input_limit_ua": rdi(f"{chg}/input_current_limit"),
+    },
+    "mem": {
+        "total_mb": total_mb,
+        "avail_mb": avail_mb,
+        "swap_used_mb": swap_used_mb,
+    },
+    "dash": {
+        "pid": dash_pid,
+        "rss_mb": dash_rss_mb,
+    },
+    "disk": {
+        "root_free_gb": statvfs_gb("/"),
+        "tmp_used_pct": statvfs_pct("/tmp"),
+        "log_used_pct": statvfs_pct("/var/log"),
+    },
+    "dmesg_alerts": alerts,
+    "dash_log_tail": dash_log,
+}
+print(json.dumps(obj, ensure_ascii=False))
+""".strip()
+REMOTE_TELEMETRY_B64 = base64.b64encode(REMOTE_TELEMETRY_PY.encode("utf-8")).decode("ascii")
+CRITICAL_DMESG_RE = re.compile(r"I/O error|RTKit crashed|EXT4-fs error|Out of memory", re.I)
 SHANGHAI = timezone(timedelta(hours=8), "Asia/Shanghai")
 WINDOW_DAYS = {"today": 1, "7d": 7, "30d": 30}
 TOKEN_FIELDS = ("input", "output", "cache_read", "cache_write")
@@ -376,7 +513,82 @@ def config_value(key, value, minimum_interval=30):
         raise ValueError("端口必须是 1 至 65535 之间的整数")
     if key == "interval" and (type(value) is not int or value < minimum_interval):
         raise ValueError(f"推送间隔必须是至少 {minimum_interval} 秒的整数")
+    if key == "telemetry_enabled":
+        if not isinstance(value, bool):
+            raise ValueError("遥测开关必须是布尔值")
+        return value
+    if key == "telemetry_interval" and (type(value) is not int or value < 60):
+        raise ValueError("遥测间隔必须是至少 60 秒的整数")
+    if key == "ssh_user":
+        user = value.strip() if isinstance(value, str) else ""
+        if not user or not re.fullmatch(r"[A-Za-z0-9._-]+", user):
+            raise ValueError("请输入有效的 SSH 用户名")
+        return user
     return value
+
+
+def _append_text_line(path, line):
+    try:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as stream:
+            stream.write(line + "\n")
+    except OSError:
+        pass
+
+
+def collect_and_save_telemetry(host, user):
+    now = datetime.now().astimezone()
+    ts_local = now.isoformat(timespec="seconds")
+    tel_file = LOG_DIR / f"telemetry-{now:%Y-%m-%d}.jsonl"
+    alert_file = LOG_DIR / "alerts.log"
+    ssh_exe = shutil.which("ssh") or "ssh"
+    cmd = [
+        ssh_exe,
+        "-o", "ConnectTimeout=5",
+        "-o", "BatchMode=yes",
+        "-o", "LogLevel=ERROR",
+        "-o", "StrictHostKeyChecking=no",
+        "-o", f"UserKnownHostsFile={'NUL' if os.name == 'nt' else '/dev/null'}",
+        f"{user}@{host}",
+        f"echo {REMOTE_TELEMETRY_B64} | base64 -d | python3 -",
+    ]
+    sample = None
+    err = None
+    try:
+        res = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+            creationflags=0x08000000 if os.name == "nt" else 0,
+        )
+        if res.returncode == 0 and res.stdout:
+            candidates = [ln.strip() for ln in res.stdout.splitlines() if ln.strip().startswith("{")]
+            if candidates:
+                parsed = json.loads(candidates[-1])
+                if isinstance(parsed, dict):
+                    parsed["ts_local"] = ts_local
+                    sample = parsed
+                    critical = [ln for ln in (parsed.get("dmesg_alerts") or []) if CRITICAL_DMESG_RE.search(str(ln))]
+                    if critical:
+                        _append_text_line(alert_file, f"[{ts_local}] CRITICAL: {' | '.join(critical)}")
+            else:
+                err = "Empty JSON output"
+        else:
+            err = (res.stderr or res.stdout or f"ssh exit {res.returncode}").strip()
+    except Exception as exc:
+        err = str(exc)
+
+    if sample is not None:
+        _append_text_line(tel_file, json.dumps(sample, ensure_ascii=False, separators=(",", ":")))
+        return True, sample, None
+
+    fail_obj = {"ts_local": ts_local, "reachable": False, "error": err or "unknown error"}
+    _append_text_line(tel_file, json.dumps(fail_obj, ensure_ascii=False, separators=(",", ":")))
+    _append_text_line(alert_file, f"[{ts_local}] UNREACHABLE: {fail_obj['error']}")
+    return False, fail_obj, fail_obj["error"]
 
 
 def load_config():
@@ -482,12 +694,18 @@ class HostAgent:
         self.stop = Event()
         self.changed = Condition()
         self.push_lock = Lock()
+        self.telemetry_lock = Lock()
         self.push_due = True
+        self.telemetry_due = True
         self.last_finished = 0
+        self.last_tel_finished = 0
         self.last_payload = None
         self.last_push_ts = None
         self.last_push_status = None
         self.last_error = None
+        self.last_tel_ts = None
+        self.last_tel_status = None
+        self.last_tel_error = None
         self.started_at = time.time()
         self.config = {key: getattr(args, key) for key in DEFAULT_CONFIG}
         self.themes = dashboard_themes()
@@ -501,7 +719,12 @@ class HostAgent:
     def request_push(self):
         with self.changed:
             self.push_due = True
-            self.changed.notify()
+            self.changed.notify_all()
+
+    def request_telemetry(self):
+        with self.changed:
+            self.telemetry_due = True
+            self.changed.notify_all()
 
     def run_push(self, *, scheduled=False):
         with self.push_lock:
@@ -528,6 +751,51 @@ class HostAgent:
     def seconds_until_push(self):
         remaining = self.last_finished + self.config["interval"] - time.monotonic()
         return min(max(0, remaining), self.config["interval"], 86400)
+
+    def seconds_until_telemetry(self):
+        interval = self.config["telemetry_interval"]
+        remaining = self.last_tel_finished + interval - time.monotonic()
+        return min(max(0, remaining), interval, 86400)
+
+    def run_telemetry(self, *, scheduled=False):
+        with self.telemetry_lock:
+            with self.changed:
+                if self.stop.is_set():
+                    return
+                if scheduled and not self.config["telemetry_enabled"]:
+                    return
+                if scheduled and not self.telemetry_due and self.seconds_until_telemetry() > 0:
+                    return
+                self.telemetry_due = False
+                host = self.config["host"]
+                user = self.config["ssh_user"]
+            ok, sample, err = collect_and_save_telemetry(host, user)
+            if ok:
+                cap = (sample.get("battery") or {}).get("capacity")
+                tmp = (sample.get("battery") or {}).get("temp_deci_c")
+                tmp_s = f"{tmp / 10:.1f}C" if tmp is not None else "--"
+                report(f"TEL OK cap={cap}% temp={tmp_s}", self.args)
+            else:
+                report(f"TEL ERR {err}", self.args)
+            with self.changed:
+                self.last_tel_ts = time.time()
+                self.last_tel_status = "ok" if ok else "error"
+                self.last_tel_error = err
+                self.last_tel_finished = time.monotonic()
+                self.changed.notify_all()
+
+    def telemetry_loop(self):
+        while not self.stop.is_set():
+            with self.changed:
+                while not self.stop.is_set() and not self.telemetry_due:
+                    if not self.config["telemetry_enabled"]:
+                        self.changed.wait(5)
+                        continue
+                    wait = self.seconds_until_telemetry()
+                    if not wait:
+                        break
+                    self.changed.wait(wait)
+            self.run_telemetry(scheduled=True)
 
     def push_loop(self):
         while not self.stop.is_set():
@@ -573,6 +841,8 @@ class HostAgent:
                 "pid": os.getpid(), **self.config, "started_at": self.started_at,
                 "last_push_ts": self.last_push_ts, "last_push_status": self.last_push_status,
                 "last_error": self.last_error,
+                "last_tel_ts": self.last_tel_ts, "last_tel_status": self.last_tel_status,
+                "last_tel_error": self.last_tel_error,
             }
             payload = self.last_payload
         code, health = self.ipad_request("/v1/health", config=state)
@@ -674,6 +944,9 @@ class ConsoleHandler(BaseHTTPRequestHandler):
             if path == "/api/push-now":
                 agent.run_push()
                 self.send_json(200, agent.status())
+            elif path == "/api/telemetry-now":
+                agent.run_telemetry()
+                self.send_json(200, agent.status())
             elif path == "/api/theme":
                 theme = self.read_json().get("theme")
                 if not any(item["id"] == theme for item in agent.themes):
@@ -700,12 +973,14 @@ def serve_console(args):
         server.agent = agent
         server_thread = Thread(target=server.serve_forever, name="host-console", daemon=True)
         push_thread = Thread(target=agent.push_loop, name="host-push", daemon=True)
+        tel_thread = Thread(target=agent.telemetry_loop, name="host-telemetry", daemon=True)
         if os.name == "nt" and not args.no_tray:
             from win_tray import WindowsTray
 
             agent.tray = WindowsTray(
                 LOG_DIR / "tray.ico", on_open=lambda: open_console(args.ui_port),
-                on_push=agent.request_push, on_open_logs=lambda: os.startfile(LOG_DIR),
+                on_push=agent.request_push, on_telemetry=agent.request_telemetry,
+                on_open_logs=lambda: os.startfile(LOG_DIR),
                 on_exit=agent.shutdown,
             )
 
@@ -719,6 +994,7 @@ def serve_console(args):
 
         server_thread.start()
         push_thread.start()
+        tel_thread.start()
         try:
             if args.open_ui:
                 open_console(args.ui_port)
@@ -733,7 +1009,10 @@ def serve_console(args):
             agent.shutdown()
             server.shutdown()
             push_thread.join()
+            tel_thread.join()
             with agent.push_lock:
+                pass
+            with agent.telemetry_lock:
                 pass
 
 
@@ -773,7 +1052,7 @@ def main():
     args = parser.parse_args()
     config = load_config()
     for key in config:
-        value = getattr(args, key)
+        value = getattr(args, key, None)
         try:
             setattr(args, key, config[key] if value is None else config_value(key, value, minimum_interval=1))
         except ValueError as exc:

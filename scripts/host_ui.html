@@ -333,6 +333,7 @@ pre.log {
     </div>
     <div class="actions">
       <button id="pushBtn" class="primary">立即推送 AI 额度</button>
+      <button id="telBtn">立即抓遥测</button>
       <button id="refreshBtn">刷新状态</button>
     </div>
   </header>
@@ -394,7 +395,7 @@ pre.log {
         <div class="card-title">后台运行设置与日志</div>
         <div class="card-sub" id="agentStats">推送间隔: --</div>
       </div>
-      <div class="cfg-grid">
+      <div class="cfg-grid" style="grid-template-columns: 1.2fr 0.6fr 0.7fr 0.7fr auto auto;">
         <div class="field">
           <label for="cfgHost">iPad IP / 主机名</label>
           <input id="cfgHost" type="text">
@@ -404,9 +405,16 @@ pre.log {
           <input id="cfgPort" type="number" min="1" max="65535">
         </div>
         <div class="field">
-          <label for="cfgInterval">推送间隔 (秒, ≥30)</label>
+          <label for="cfgInterval">AI 推送间隔 (秒)</label>
           <input id="cfgInterval" type="number" min="30" max="86400">
         </div>
+        <div class="field">
+          <label for="cfgTelInterval">遥测间隔 (秒, ≥60)</label>
+          <input id="cfgTelInterval" type="number" min="60" max="86400">
+        </div>
+        <label style="display:flex;align-items:center;gap:6px;padding-bottom:8px;font-size:13px;color:var(--muted);white-space:nowrap;">
+          <input id="cfgTelEnabled" type="checkbox"> 定时遥测
+        </label>
         <button id="cfgSaveBtn" class="primary">保存设置</button>
       </div>
       <pre class="log" id="logBox">等待日志...</pre>
@@ -601,11 +609,13 @@ function renderStatus(data) {
   });
 
   // Config & Logs
-  el("agentStats").textContent = `推送间隔: ${agent.interval || "--"} 秒 · 启动于: ${fmtTime(agent.started_at, false)}`;
+  el("agentStats").textContent = `AI 推送: ${agent.interval || "--"}s · 遥测: ${agent.telemetry_enabled ? (agent.telemetry_interval || "--") + "s" : "已停用"} (${agent.last_tel_status || "--"}) · 启动于: ${fmtTime(agent.started_at, false)}`;
   if (!cfgDirty) {
     el("cfgHost").value = agent.host || "";
     el("cfgPort").value = agent.port || "";
     el("cfgInterval").value = agent.interval || "";
+    el("cfgTelInterval").value = agent.telemetry_interval || 300;
+    el("cfgTelEnabled").checked = agent.telemetry_enabled !== false;
   }
   const logs = data.log_tail || [];
   el("logBox").textContent = logs.length ? logs.join("\n") : "暂无日志";
@@ -648,22 +658,39 @@ el("pushBtn").onclick = async () => {
   }
 };
 
+el("telBtn").onclick = async () => {
+  const btn = el("telBtn");
+  btn.disabled = true;
+  try {
+    const data = await apiPost("/api/telemetry-now");
+    renderStatus(data);
+    showToast("已完成一次 SSH 遥测抓取");
+  } catch (e) {
+    showToast("遥测抓取失败: " + e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+};
+
 el("refreshBtn").onclick = () => refresh();
 el("citySubmitBtn").onclick = () => switchCity(el("cityInput").value);
 el("cityInput").addEventListener("keydown", e => {
   if (e.key === "Enter") switchCity(el("cityInput").value);
 });
 
-["cfgHost", "cfgPort", "cfgInterval"].forEach(id => {
+["cfgHost", "cfgPort", "cfgInterval", "cfgTelInterval"].forEach(id => {
   el(id).addEventListener("input", () => { cfgDirty = true; });
 });
+el("cfgTelEnabled").addEventListener("change", () => { cfgDirty = true; });
 
 el("cfgSaveBtn").onclick = async () => {
   try {
     await apiPost("/api/config", {
       host: el("cfgHost").value.trim(),
       port: parseInt(el("cfgPort").value, 10),
-      interval: parseInt(el("cfgInterval").value, 10)
+      interval: parseInt(el("cfgInterval").value, 10),
+      telemetry_interval: parseInt(el("cfgTelInterval").value, 10),
+      telemetry_enabled: Boolean(el("cfgTelEnabled").checked)
     });
     cfgDirty = false;
     showToast("后台设置已保存并立即生效");
