@@ -728,18 +728,22 @@ class DashboardWindow(QWidget):
         layout = card_layout(card)
         date_row = QHBoxLayout()
         date_row.setSpacing(14)
-        self.date_lbl = make_label("", 42, bold=True)
-        self.holiday_pill = QLabel()
+        self.date_lbl = make_label("", 44, bold=True)
         self.weekday_lbl = QLabel()
         self.weekday_lbl.setObjectName("Weekday")
-        date_row.addWidget(self.date_lbl)
-        date_row.addWidget(self.holiday_pill)
-        date_row.addStretch(1)
+        date_row.addWidget(self.date_lbl, 1)
         date_row.addWidget(self.weekday_lbl)
         layout.addLayout(date_row)
 
-        self.lunar_lbl = make_label("", 26, "amber", bold=True)
-        layout.addWidget(self.lunar_lbl)
+        lunar_row = QHBoxLayout()
+        lunar_row.setSpacing(16)
+        self.lunar_lbl = make_label("", 30, "muted", bold=True)
+        self.holiday_pill = QLabel()
+        self.holiday_pill.setObjectName("HolidayUrgent")
+        lunar_row.addWidget(self.lunar_lbl)
+        lunar_row.addStretch(1)
+        lunar_row.addWidget(self.holiday_pill)
+        layout.addLayout(lunar_row)
 
         clock = QHBoxLayout()
         clock.setSpacing(0)
@@ -2146,11 +2150,11 @@ class DashboardWindow(QWidget):
         self.lunar_lbl.setText(lunar_full_text(d))
         hol_name, days_away = next_major_countdown(d)
         if days_away == 0:
-            set_pill_style(self.holiday_pill, f"{hol_name}快乐", "PillOnline")
+            set_pill_style(self.holiday_pill, f"今日 · {hol_name}", "HolidayToday")
         elif days_away <= 7:
-            set_pill_style(self.holiday_pill, f"距{hol_name} {days_away}天", "PillCached")
+            set_pill_style(self.holiday_pill, f"距 {hol_name} 还有 {days_away} 天", "HolidayUrgent")
         else:
-            set_pill_style(self.holiday_pill, f"距{hol_name} {days_away}天", "BadgePill")
+            set_pill_style(self.holiday_pill, f"距 {hol_name} {days_away} 天", "HolidayNormal")
 
     def _write_heartbeat(self):
         if DESKTOP_MODE:

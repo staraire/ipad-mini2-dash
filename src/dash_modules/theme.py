@@ -100,6 +100,18 @@ QLabel#Weekday {{
     background: {t.tint("sky")}; color: {t.sky}; font-size: 34px; font-weight: 700;
     border-radius: 22px; padding: 8px 22px;
 }}
+QLabel#HolidayUrgent {{
+    background: {t.tint("amber", 22)}; color: {t.amber}; border: 2.5px solid {t.amber};
+    border-radius: 20px; padding: 6px 24px; font-size: 32px; font-weight: 700;
+}}
+QLabel#HolidayToday {{
+    background: {t.tint("red", 24)}; color: {t.red}; border: 2.5px solid {t.red};
+    border-radius: 20px; padding: 6px 24px; font-size: 32px; font-weight: 700;
+}}
+QLabel#HolidayNormal {{
+    background: {t.tint("sky", 18)}; color: {t.sky}; border: 2.5px solid {t.sky};
+    border-radius: 20px; padding: 6px 24px; font-size: 30px; font-weight: 700;
+}}
 QLabel#Check {{ border: 3px solid {t.dim}; border-radius: 9px; }}
 QLabel#Checked {{ background: {t.tint("green")}; border: 3px solid {t.green};
                   border-radius: 9px; color: {t.green}; font-weight: 700; }}
