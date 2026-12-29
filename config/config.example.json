@@ -2,7 +2,7 @@
   "theme": "midnight",
   "brightness_pct": 88,
   "night_auto_off": true,
-  "night_start": 23,
+  "night_start": 18,
   "night_end": 7,
   "touch_wake": true,
   "battery_limit_enabled": true,

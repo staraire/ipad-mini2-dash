@@ -100,12 +100,13 @@ BL_DIRS = sorted(glob.glob("/sys/class/backlight/*")) if not DESKTOP_MODE else [
 BL_DIR = BL_DIRS[0] if BL_DIRS else None
 
 WEEKDAYS_CN = ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"]
+MIN_MANUAL_BRIGHTNESS = 40
 
 DEFAULT_CONFIG = {
     "theme": "midnight",
     "brightness_pct": 55,
     "night_auto_off": True,
-    "night_start": 23,
+    "night_start": 18,
     "night_end": 7,
     "touch_wake": True,
     "battery_limit_enabled": True,
@@ -155,6 +156,14 @@ def load_config():
         cfg["weather_city"] = "南通"
         cfg["weather_lat"] = 32.0147
         cfg["weather_lon"] = 120.8943
+        upgraded = True
+    try:
+        bp = int(cfg.get("brightness_pct", 55))
+    except (TypeError, ValueError):
+        bp = 55
+    clamped_bp = max(MIN_MANUAL_BRIGHTNESS, min(100, bp))
+    if clamped_bp != cfg.get("brightness_pct"):
+        cfg["brightness_pct"] = clamped_bp
         upgraded = True
     if upgraded:
         try:
@@ -493,6 +502,7 @@ class DashboardWindow(QWidget):
         self.sampler = SystemSampler()
         self.sampler.tick()
         self.manual_sleep = False
+        self.night_wake_until = 0.0
         self.screen_is_off = False
         self.drawer_open = False
         self.active_overlay = None
@@ -1287,8 +1297,8 @@ class DashboardWindow(QWidget):
         s1.addWidget(self.slider_lbl)
 
         self.bright_slider = QSlider(Qt.Orientation.Horizontal)
-        self.bright_slider.setRange(15, 100)
-        self.bright_slider.setValue(int(self.config.get("brightness_pct", 55)))
+        self.bright_slider.setRange(MIN_MANUAL_BRIGHTNESS, 100)
+        self.bright_slider.setValue(max(MIN_MANUAL_BRIGHTNESS, min(100, int(self.config.get("brightness_pct", 55)))))
         self.bright_slider.setMinimumHeight(72)
         self.bright_slider.valueChanged.connect(self._on_brightness_changed)
         self.bright_slider.sliderReleased.connect(self._on_brightness_released)
@@ -1718,8 +1728,9 @@ class DashboardWindow(QWidget):
     # Settings & hardware actions
     # ------------------------------------------------------------------
     def _on_brightness_changed(self, val):
-        self.config["brightness_pct"] = int(val)
-        self.slider_lbl.setText(f"日间亮度：{val}%")
+        clamped = max(MIN_MANUAL_BRIGHTNESS, min(100, int(val)))
+        self.config["brightness_pct"] = clamped
+        self.slider_lbl.setText(f"日间亮度：{clamped}%")
         self.apply_backlight()
 
     def _on_brightness_released(self):
@@ -1746,19 +1757,23 @@ class DashboardWindow(QWidget):
 
     def sleep_now(self):
         self.close_drawer()
+        self.night_wake_until = 0.0
         self.manual_sleep = True
         self.apply_backlight(0)
 
     def wake_screen(self):
         if self.screen_is_off:
             self.manual_sleep = False
+            self.night_wake_until = time.monotonic() + 300.0
             self.apply_backlight()
 
     def toggle_power(self):
         if self.screen_is_off:
             self.manual_sleep = False
+            self.night_wake_until = time.monotonic() + 300.0
             self.apply_backlight()
         else:
+            self.night_wake_until = 0.0
             self.manual_sleep = True
             self.apply_backlight(0)
 
@@ -1776,10 +1791,13 @@ class DashboardWindow(QWidget):
         else:
             tz = timezone(timedelta(hours=self._tz_offset()))
             hour = datetime.now(tz).hour
-            ns = int(self.config.get("night_start", 23))
+            ns = int(self.config.get("night_start", 18))
             ne = int(self.config.get("night_end", 7))
             in_night = (hour >= ns or hour < ne) if ns > ne else (ns <= hour < ne)
-            pct = 0 if (self.config.get("night_auto_off", True) and in_night) else int(self.config.get("brightness_pct", 55))
+            if in_night and self.config.get("night_auto_off", True) and time.monotonic() >= self.night_wake_until:
+                pct = 0
+            else:
+                pct = max(MIN_MANUAL_BRIGHTNESS, min(100, int(self.config.get("brightness_pct", 55))))
         write_text(os.path.join(BL_DIR, "brightness"), int(round(max_b * pct / 100.0)))
         self.screen_is_off = (pct == 0)
 
