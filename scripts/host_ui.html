@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iPad mini 2 控制台</title>
+<style>
+:root {
+  --bg: #0b0f19;
+  --card: #131b2e;
+  --inner: #0f172a;
+  --border: #202c42;
+  --border-hi: #2e3f5e;
+  --text: #e6edf7;
+  --muted: #94a3b8;
+  --dim: #64748b;
+  --sky: #38bdf8;
+  --purple: #a78bfa;
+  --green: #34d399;
+  --amber: #fbbf24;
+  --red: #f87171;
+  --track: #263147;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
+}
+.wrap {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 20px 22px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+}
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+.pill.on { background: rgba(52, 211, 153, 0.14); color: var(--green); border-color: rgba(52, 211, 153, 0.35); }
+.pill.off { background: rgba(248, 113, 113, 0.14); color: var(--red); border-color: rgba(248, 113, 113, 0.35); }
+.pill.warn { background: rgba(251, 191, 36, 0.14); color: var(--amber); border-color: rgba(251, 191, 36, 0.35); }
+.pill.info { background: rgba(56, 189, 248, 0.14); color: var(--sky); border-color: rgba(56, 189, 248, 0.35); }
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+button {
+  appearance: none;
+  border: 1px solid var(--border-hi);
+  background: var(--inner);
+  color: var(--text);
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+button:hover { border-color: var(--sky); background: #16233d; }
+button:disabled { opacity: 0.55; cursor: default; }
+button.primary {
+  background: rgba(56, 189, 248, 0.16);
+  color: var(--sky);
+  border-color: var(--sky);
+}
+button.primary:hover { background: rgba(56, 189, 248, 0.25); }
+.grid {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 16px;
+}
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.span-6 { grid-column: span 6; }
+.span-7 { grid-column: span 7; }
+.span-5 { grid-column: span 5; }
+.span-12 { grid-column: span 12; }
+@media (max-width: 860px) {
+  .span-6, .span-7, .span-5 { grid-column: span 12; }
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.card-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+.card-sub {
+  font-size: 12px;
+  color: var(--dim);
+}
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.kv {
+  background: var(--inner);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.kv .k { font-size: 12px; color: var(--muted); }
+.kv .v {
+  margin-top: 4px;
+  font-size: 17px;
+  font-weight: 700;
+  font-family: "Cascadia Mono", Consolas, monospace;
+}
+.quota-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.quota-row {
+  background: var(--inner);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.q-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 700;
+}
+.q-bars {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.bar-item { display: flex; flex-direction: column; gap: 4px; }
+.bar-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--muted);
+  font-family: "Cascadia Mono", Consolas, monospace;
+}
+.bar {
+  height: 9px;
+  background: var(--track);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--green);
+}
+.token-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--inner);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 13px;
+}
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+@media (max-width: 720px) {
+  .swatches { grid-template-columns: repeat(2, 1fr); }
+}
+.swatch {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--inner);
+  border: 2px solid var(--border);
+  text-align: left;
+}
+.swatch.active {
+  border-color: var(--sky);
+  background: rgba(56, 189, 248, 0.10);
+}
+.dots {
+  display: flex;
+  gap: 6px;
+}
+.dots span {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+.city-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.city-btn.active {
+  border-color: var(--sky);
+  color: var(--sky);
+  background: rgba(56, 189, 248, 0.14);
+}
+.inline-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+input[type="text"], input[type="number"] {
+  background: var(--inner);
+  color: var(--text);
+  border: 1px solid var(--border-hi);
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 13px;
+  outline: none;
+}
+input[type="text"]:focus, input[type="number"]:focus {
+  border-color: var(--sky);
+}
+.cfg-grid {
+  display: grid;
+  grid-template-columns: 1.4fr 0.7fr 0.8fr auto;
+  gap: 10px;
+  align-items: end;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.field label { font-size: 12px; color: var(--muted); }
+.field input { width: 100%; }
+pre.log {
+  margin: 0;
+  background: var(--inner);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  max-height: 165px;
+  overflow: auto;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+#toast {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: #17233a;
+  color: var(--text);
+  border: 1px solid var(--sky);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(8px);
+  transition: opacity 0.2s, transform 0.2s;
+}
+#toast.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="title-row">
+      <h1>iPad mini 2 控制台</h1>
+      <span id="onlinePill" class="pill warn"><span class="dot"></span>连接中...</span>
+      <span id="agentPill" class="pill info">PID --</span>
+    </div>
+    <div class="actions">
+      <button id="pushBtn" class="primary">立即推送 AI 额度</button>
+      <button id="refreshBtn">刷新状态</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <section class="card span-6">
+      <div class="card-head">
+        <div>
+          <div class="card-title">iPad 设备状态</div>
+          <div class="card-sub" id="telTime">等待遥测数据...</div>
+        </div>
+        <span id="chargePill" class="pill info">--</span>
+      </div>
+      <div class="metrics">
+        <div class="kv"><div class="k">电量</div><div class="v" id="mBat">--</div></div>
+        <div class="kv"><div class="k">电池温度</div><div class="v" id="mTemp">--</div></div>
+        <div class="kv"><div class="k">电压 / 电流</div><div class="v" id="mVolt" style="font-size:14px;">--</div></div>
+        <div class="kv"><div class="k">天气</div><div class="v" id="mWeather">--</div></div>
+        <div class="kv"><div class="k">待办事项</div><div class="v" id="mTodo">--</div></div>
+        <div class="kv"><div class="k">可用内存</div><div class="v" id="mRam">--</div></div>
+      </div>
+      <div class="card-sub" id="extraMeta">根分区剩余: -- · 运行时间: -- · 充电阈值: --</div>
+    </section>
+
+    <section class="card span-6">
+      <div class="card-head">
+        <div>
+          <div class="card-title">AI 5h &amp; 周额度</div>
+          <div class="card-sub" id="pushMeta">上次推送: --</div>
+        </div>
+        <span id="aiPill" class="pill info">--</span>
+      </div>
+      <div class="quota-list" id="quotaList"></div>
+      <div class="token-strip" id="tokenStrip">今日 Token: -- · 请求: -- 次 · 费用: --</div>
+    </section>
+
+    <section class="card span-7">
+      <div class="card-head">
+        <div class="card-title">主题外观（8 套一键切换）</div>
+        <div class="card-sub" id="themeCurrent">当前: --</div>
+      </div>
+      <div class="swatches" id="swatchGrid"></div>
+    </section>
+
+    <section class="card span-5">
+      <div class="card-head">
+        <div class="card-title">天气城市</div>
+        <div class="card-sub" id="cityCurrent">当前: --</div>
+      </div>
+      <div class="city-presets" id="cityPresets"></div>
+      <div class="inline-form">
+        <input id="cityInput" type="text" placeholder="输入任意城市名，如 广州" style="flex:1;">
+        <button id="citySubmitBtn" class="primary">切换城市</button>
+      </div>
+    </section>
+
+    <section class="card span-12">
+      <div class="card-head">
+        <div class="card-title">后台运行设置与日志</div>
+        <div class="card-sub" id="agentStats">推送间隔: --</div>
+      </div>
+      <div class="cfg-grid">
+        <div class="field">
+          <label for="cfgHost">iPad IP / 主机名</label>
+          <input id="cfgHost" type="text">
+        </div>
+        <div class="field">
+          <label for="cfgPort">端口</label>
+          <input id="cfgPort" type="number" min="1" max="65535">
+        </div>
+        <div class="field">
+          <label for="cfgInterval">推送间隔 (秒, ≥30)</label>
+          <input id="cfgInterval" type="number" min="30" max="86400">
+        </div>
+        <button id="cfgSaveBtn" class="primary">保存设置</button>
+      </div>
+      <pre class="log" id="logBox">等待日志...</pre>
+    </section>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+const CITIES = ["南通", "上海", "南京", "苏州", "北京", "杭州"];
+let latestStatus = null;
+let cfgDirty = false;
+let toastTimer = null;
+
+function el(id) { return document.getElementById(id); }
+
+function showToast(msg, isErr) {
+  const t = el("toast");
+  t.textContent = msg;
+  t.style.borderColor = isErr ? "var(--red)" : "var(--sky)";
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 2600);
+}
+
+function fmtTokens(n) {
+  if (n == null || Number.isNaN(Number(n))) return "--";
+  const v = Number(n);
+  if (v >= 1e9) return (v / 1e9).toFixed(2) + "B";
+  if (v >= 1e6) return (v / 1e6).toFixed(v >= 1e7 ? 1 : 2) + "M";
+  if (v >= 1e3) return (v / 1e3).toFixed(1) + "K";
+  return String(Math.round(v));
+}
+
+function fmtTime(epoch, withDate) {
+  if (!epoch) return "--";
+  const d = new Date(Number(epoch) * 1000);
+  const p = x => String(x).padStart(2, "0");
+  return withDate
+    ? `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+    : `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+function barColor(pct) {
+  if (pct == null) return "var(--dim)";
+  if (pct < 20) return "var(--red)";
+  if (pct < 50) return "var(--amber)";
+  return "var(--green)";
+}
+
+function fmtUptime(s) {
+  if (s == null) return "--";
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h >= 24 ? `${Math.floor(h / 24)}天${h % 24}时` : `${h}时${m}分`;
+}
+
+async function apiPost(path, body) {
+  const res = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body || {})
+  });
+  const data = await res.json();
+  if (!res.ok || data.ok === false) {
+    throw new Error(data.error || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+function renderStatus(data) {
+  latestStatus = data;
+  const agent = data.agent || {};
+  const health = data.ipad_health || {};
+  const tel = data.telemetry || {};
+  const payload = data.last_payload || {};
+  const themes = data.themes || [];
+
+  el("agentPill").textContent = `PID ${agent.pid || "--"}`;
+  const online = Boolean(health.ok);
+  const onlinePill = el("onlinePill");
+  onlinePill.className = "pill " + (online ? "on" : "off");
+  onlinePill.innerHTML = `<span class="dot"></span>${online ? "iPad 在线" : "iPad 离线"}`;
+
+  // Telemetry & Health
+  const bat = tel.battery || {};
+  const chg = tel.charger || {};
+  const mem = tel.mem || {};
+  const disk = tel.disk || {};
+
+  const cp = el("chargePill");
+  if (bat.status === "Charging") {
+    cp.className = "pill on"; cp.textContent = "充电中";
+  } else if (chg.online === 1) {
+    cp.className = "pill info"; cp.textContent = "已插线未充";
+  } else if (tel.reachable === true) {
+    cp.className = "pill warn"; cp.textContent = "未插线";
+  } else {
+    cp.className = "pill off"; cp.textContent = "无硬件采样";
+  }
+
+  el("telTime").textContent = tel.ts_local ? `遥测采样: ${tel.ts_local}` : "遥测采样: 暂无";
+  el("mBat").textContent = bat.capacity != null ? `${bat.capacity}%` : "--";
+  el("mTemp").textContent = bat.temp_deci_c != null ? `${(bat.temp_deci_c / 10).toFixed(1)}°C` : "--";
+  if (bat.voltage_uv != null && bat.current_ua != null) {
+    el("mVolt").textContent = `${(bat.voltage_uv / 1e6).toFixed(2)}V / ${Math.round(bat.current_ua / 1000)}mA`;
+  } else {
+    el("mVolt").textContent = "--";
+  }
+  el("mWeather").textContent = online && health.weather_temp != null
+    ? `${health.city || "--"} ${health.weather_temp}°C`
+    : (health.city || "--");
+  el("mTodo").textContent = online && health.todo_count != null
+    ? `${health.todo_count} 项`
+    : "--";
+  el("mRam").textContent = mem.avail_mb != null ? `${Math.round(mem.avail_mb)}MB` : "--";
+  const thr = (bat.start_thr != null && bat.end_thr != null) ? `${bat.start_thr}%→${bat.end_thr}%` : "--";
+  el("extraMeta").textContent = `根分区剩余: ${disk.root_free_gb != null ? disk.root_free_gb + " GB" : "--"} · 运行时间: ${fmtUptime(tel.uptime_s)} · 充电阈值: ${thr}`;
+
+  // AI Quotas
+  const aiPill = el("aiPill");
+  aiPill.className = "pill " + (online && health.ai_usage_online ? "on" : "warn");
+  aiPill.textContent = online && health.ai_usage_online ? "推送在线" : "等待推送";
+  el("pushMeta").textContent = `上次推送: ${fmtTime(agent.last_push_ts, false)} · 状态: ${agent.last_push_status || "--"}${agent.last_error ? " · " + agent.last_error : ""}`;
+
+  const qList = el("quotaList");
+  const quotas = payload.quotas || [];
+  if (!quotas.length) {
+    qList.innerHTML = `<div class="card-sub">尚未收到本机额度快照，可点击右上角「立即推送 AI 额度」。</div>`;
+  } else {
+    qList.innerHTML = quotas.map(q => {
+      const p5 = q.remaining_5h_pct;
+      const pw = q.remaining_weekly_pct;
+      const w5 = p5 == null ? 0 : Math.max(0, Math.min(100, Number(p5)));
+      const ww = pw == null ? 0 : Math.max(0, Math.min(100, Number(pw)));
+      return `
+        <div class="quota-row">
+          <div class="q-head">
+            <span>${q.name || q.id}</span>
+            <span class="card-sub">${q.source || ""}${q.is_stale ? " · 过期" : ""}</span>
+          </div>
+          <div class="q-bars">
+            <div class="bar-item">
+              <div class="bar-meta"><span>5h 剩余 (${fmtTime(q.reset_5h_epoch, false)})</span><span style="color:${barColor(p5)}">${p5 == null ? "--" : Math.round(p5) + "%"}</span></div>
+              <div class="bar"><i style="width:${w5}%;background:${barColor(p5)}"></i></div>
+            </div>
+            <div class="bar-item">
+              <div class="bar-meta"><span>每周 (${fmtTime(q.reset_weekly_epoch, true)})</span><span style="color:${barColor(pw)}">${pw == null ? "--" : Math.round(pw) + "%"}</span></div>
+              <div class="bar"><i style="width:${ww}%;background:${barColor(pw)}"></i></div>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  const today = (payload.windows || {}).today || {};
+  el("tokenStrip").textContent = `今日 Token: ${fmtTokens(today.total_tokens)} · 请求: ${today.requests != null ? today.requests : "--"} 次 · 费用: ${today.cost_usd != null ? "$" + Number(today.cost_usd).toFixed(2) : "--"}`;
+
+  // Themes
+  const activeTheme = health.theme || "";
+  const activeObj = themes.find(t => t.id === activeTheme);
+  el("themeCurrent").textContent = `当前: ${activeObj ? activeObj.title : (activeTheme || "--")}`;
+  el("swatchGrid").innerHTML = themes.map(t => `
+    <button class="swatch ${t.id === activeTheme ? "active" : ""}" data-theme="${t.id}">
+      <div class="dots">
+        <span style="background:${t.bg}"></span>
+        <span style="background:${t.sky}"></span>
+        <span style="background:${t.purple}"></span>
+      </div>
+      <div style="font-weight:700;font-size:13px;">${t.title || t.id}</div>
+    </button>
+  `).join("");
+  document.querySelectorAll("[data-theme]").forEach(btn => {
+    btn.onclick = async () => {
+      try {
+        await apiPost("/api/theme", { theme: btn.dataset.theme });
+        showToast("已切换主题: " + btn.textContent.trim());
+        await refresh();
+      } catch (e) { showToast("切换失败: " + e.message, true); }
+    };
+  });
+
+  // Cities
+  const curCity = health.city || "";
+  el("cityCurrent").textContent = `当前: ${curCity || "--"}`;
+  el("cityPresets").innerHTML = CITIES.map(c =>
+    `<button class="city-btn ${c === curCity ? "active" : ""}" data-city="${c}">${c}</button>`
+  ).join("");
+  document.querySelectorAll("[data-city]").forEach(btn => {
+    btn.onclick = () => switchCity(btn.dataset.city);
+  });
+
+  // Config & Logs
+  el("agentStats").textContent = `推送间隔: ${agent.interval || "--"} 秒 · 启动于: ${fmtTime(agent.started_at, false)}`;
+  if (!cfgDirty) {
+    el("cfgHost").value = agent.host || "";
+    el("cfgPort").value = agent.port || "";
+    el("cfgInterval").value = agent.interval || "";
+  }
+  const logs = data.log_tail || [];
+  el("logBox").textContent = logs.length ? logs.join("\n") : "暂无日志";
+}
+
+async function switchCity(city) {
+  const name = (city || "").trim();
+  if (!name) return;
+  try {
+    await apiPost("/api/weather/city", { city: name });
+    showToast("已切换城市: " + name);
+    el("cityInput").value = "";
+    await refresh();
+  } catch (e) { showToast("切换城市失败: " + e.message, true); }
+}
+
+async function refresh() {
+  try {
+    const res = await fetch("/api/status", { cache: "no-store" });
+    const data = await res.json();
+    renderStatus(data);
+  } catch (e) {
+    const pill = el("onlinePill");
+    pill.className = "pill off";
+    pill.innerHTML = `<span class="dot"></span>控制台断开`;
+  }
+}
+
+el("pushBtn").onclick = async () => {
+  const btn = el("pushBtn");
+  btn.disabled = true;
+  try {
+    const data = await apiPost("/api/push-now");
+    renderStatus(data);
+    showToast("已完成一次 AI 额度推送");
+  } catch (e) {
+    showToast("推送失败: " + e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+el("refreshBtn").onclick = () => refresh();
+el("citySubmitBtn").onclick = () => switchCity(el("cityInput").value);
+el("cityInput").addEventListener("keydown", e => {
+  if (e.key === "Enter") switchCity(el("cityInput").value);
+});
+
+["cfgHost", "cfgPort", "cfgInterval"].forEach(id => {
+  el(id).addEventListener("input", () => { cfgDirty = true; });
+});
+
+el("cfgSaveBtn").onclick = async () => {
+  try {
+    await apiPost("/api/config", {
+      host: el("cfgHost").value.trim(),
+      port: parseInt(el("cfgPort").value, 10),
+      interval: parseInt(el("cfgInterval").value, 10)
+    });
+    cfgDirty = false;
+    showToast("后台设置已保存并立即生效");
+    await refresh();
+  } catch (e) {
+    showToast("保存失败: " + e.message, true);
+  }
+};
+
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>

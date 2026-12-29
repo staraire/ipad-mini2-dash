@@ -1,24 +1,35 @@
 """Collect Windows host usage and send it to the iPad dashboard."""
 
 import argparse
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from contextlib import closing, contextmanager
+from dataclasses import asdict
 from datetime import datetime, time as wall_time, timedelta, timezone
 from http.client import HTTPException
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from ipaddress import ip_address
 import json
 import math
 import os
 from pathlib import Path
+import re
+import shutil
 import signal
 import sqlite3
 import subprocess
 import sys
-from threading import Event
+import tempfile
+from threading import Condition, Event, Lock, Thread
 import time
+import urllib.error
 import urllib.request
+import webbrowser
 
 
 LOG_DIR = Path(__file__).resolve().parents[1] / "logs"
+UI_FILE = Path(__file__).with_name("host_ui.html")
+DEFAULT_CONFIG = {"host": "192.168.66.7", "port": 17832, "interval": 120}
+CONFIG_FILE = "host-agent-config.json"
 SHANGHAI = timezone(timedelta(hours=8), "Asia/Shanghai")
 WINDOW_DAYS = {"today": 1, "7d": 7, "30d": 30}
 TOKEN_FIELDS = ("input", "output", "cache_read", "cache_write")
@@ -234,13 +245,18 @@ def collect_payload(db_path):
 def push_payload(host, port, payload):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     request = urllib.request.Request(
-        f"http://{host}:{port}/v1/ai-usage",
+        ipad_url(host, port, "/v1/ai-usage"),
         data=json.dumps(payload, ensure_ascii=False, allow_nan=False).encode("utf-8"),
         headers={"Content-Type": "application/json"},
         method="PUT",
     )
     with opener.open(request, timeout=5) as response:
         return response.status
+
+
+def ipad_url(host, port, path):
+    address = f"[{host}]" if ":" in host else host
+    return f"http://{address}:{port}{path}"
 
 
 @contextmanager
@@ -322,8 +338,7 @@ def report(status, args):
         print(line, flush=True)
 
 
-def push_once(args):
-    payload = collect_payload(args.db)
+def send_collected(args, payload):
     errors = ""
     if payload["errors"]:
         errors = " errors=" + " | ".join(payload["errors"])
@@ -331,31 +346,410 @@ def push_once(args):
         code = push_payload(args.host, args.port, payload)
     except (OSError, ValueError, HTTPException) as exc:
         report(f"ERR push: {exc}{errors}", args)
-        return 1
+        return "error", str(exc)
     requests = payload["windows"]["today"]["requests"]
     report(f"OK {code} pools={len(payload['quotas'])} today={requests}{errors}", args)
-    return 0
+    return "ok", " | ".join(payload["errors"]) or None
+
+
+def push_once(args):
+    status, _ = send_collected(args, collect_payload(args.db))
+    return int(status != "ok")
+
+
+def config_value(key, value, minimum_interval=30):
+    if key == "host":
+        host = value.strip() if isinstance(value, str) else ""
+        if host.startswith("[") and host.endswith("]"):
+            host = host[1:-1]
+        try:
+            return str(ip_address(host))
+        except ValueError:
+            labels = host.removesuffix(".").split(".")
+            if len(host) <= 253 and all(
+                re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label)
+                for label in labels
+            ):
+                return host
+        raise ValueError("请输入有效的 iPad IP 地址或主机名")
+    if key == "port" and (type(value) is not int or not 1 <= value <= 65535):
+        raise ValueError("端口必须是 1 至 65535 之间的整数")
+    if key == "interval" and (type(value) is not int or value < minimum_interval):
+        raise ValueError(f"推送间隔必须是至少 {minimum_interval} 秒的整数")
+    return value
+
+
+def load_config():
+    config = DEFAULT_CONFIG.copy()
+    try:
+        saved = json.loads((LOG_DIR / CONFIG_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return config
+    if isinstance(saved, dict):
+        for key in config.keys() & saved.keys():
+            try:
+                config[key] = config_value(key, saved[key])
+            except ValueError:
+                pass
+    return config
+
+
+def save_config(config):
+    temp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=LOG_DIR, delete=False) as stream:
+            temp_path = Path(stream.name)
+            json.dump(config, stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
+        temp_path.replace(LOG_DIR / CONFIG_FILE)
+    finally:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+
+
+def latest_telemetry():
+    snapshot = None
+    try:
+        path = max(LOG_DIR.glob("telemetry-*.jsonl"), default=None)
+        if path is not None:
+            with path.open(encoding="utf-8-sig", errors="replace") as stream:
+                for line in stream:
+                    try:
+                        sample = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(sample, dict):
+                        snapshot = sample
+    except OSError:
+        pass
+    return snapshot
+
+
+def log_tail():
+    try:
+        with (LOG_DIR / "host-agent.log").open(encoding="utf-8", errors="replace") as stream:
+            return [line.rstrip("\r\n") for line in deque(stream, maxlen=30)]
+    except OSError:
+        return []
+
+
+def dashboard_themes():
+    sys.path.insert(0, str(UI_FILE.parent.parent / "src"))
+    try:
+        from dash_modules.theme import THEMES
+    finally:
+        sys.path.pop(0)
+    return [{"id": key, **asdict(theme)} for key, theme in THEMES.items()]
+
+
+def console_url(port):
+    return f"http://127.0.0.1:{port}"
+
+
+def console_is_running(port):
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(console_url(port) + "/api/ping", timeout=0.5) as response:
+            return response.status == 200
+    except (OSError, ValueError, HTTPException):
+        return False
+
+
+def open_console(port):
+    url = console_url(port)
+    if os.name == "nt":
+        edge = shutil.which("msedge.exe")
+        if edge is None:
+            for key in ("ProgramFiles(x86)", "ProgramW6432", "ProgramFiles", "LOCALAPPDATA"):
+                folder = os.environ.get(key)
+                if folder:
+                    candidate = Path(folder) / "Microsoft" / "Edge" / "Application" / "msedge.exe"
+                    if candidate.is_file():
+                        edge = str(candidate)
+                        break
+        if edge:
+            try:
+                subprocess.Popen([edge, f"--app={url}"], creationflags=subprocess.CREATE_NO_WINDOW)
+                return
+            except OSError:
+                pass
+    webbrowser.open(url)
+
+
+class HostAgent:
+    def __init__(self, args):
+        self.args = args
+        self.stop = Event()
+        self.changed = Condition()
+        self.push_lock = Lock()
+        self.push_due = True
+        self.last_finished = 0
+        self.last_payload = None
+        self.last_push_ts = None
+        self.last_push_status = None
+        self.last_error = None
+        self.started_at = time.time()
+        self.config = {key: getattr(args, key) for key in DEFAULT_CONFIG}
+        self.themes = dashboard_themes()
+        self.tray = None
+
+    def shutdown(self):
+        self.stop.set()
+        with self.changed:
+            self.changed.notify_all()
+
+    def request_push(self):
+        with self.changed:
+            self.push_due = True
+            self.changed.notify()
+
+    def run_push(self, *, scheduled=False):
+        with self.push_lock:
+            with self.changed:
+                if self.stop.is_set():
+                    return
+                if scheduled and not self.push_due and self.seconds_until_push() > 0:
+                    return
+                self.push_due = False
+                args = argparse.Namespace(**(vars(self.args) | self.config))
+            payload = collect_payload(args.db)
+            status, error = send_collected(args, payload)
+            with self.changed:
+                self.last_payload = payload
+                self.last_push_ts = time.time()
+                self.last_push_status = status
+                self.last_error = error
+                self.last_finished = time.monotonic()
+                self.changed.notify()
+            if self.tray is not None:
+                state = "在线" if status == "ok" else "离线"
+                self.tray.set_tooltip(f"iPad mini 2 控制台 · {state}")
+
+    def seconds_until_push(self):
+        remaining = self.last_finished + self.config["interval"] - time.monotonic()
+        return min(max(0, remaining), self.config["interval"], 86400)
+
+    def push_loop(self):
+        while not self.stop.is_set():
+            with self.changed:
+                while not self.stop.is_set() and not self.push_due:
+                    wait = self.seconds_until_push()
+                    if not wait:
+                        break
+                    self.changed.wait(wait)
+            self.run_push(scheduled=True)
+
+    def ipad_request(self, path, payload=None, *, config=None):
+        if config is None:
+            with self.changed:
+                config = self.config.copy()
+        data = None if payload is None else json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        request = urllib.request.Request(
+            ipad_url(config["host"], config["port"], path), data=data,
+            headers={"Content-Type": "application/json"} if data is not None else {},
+            method="PUT" if data is not None else "GET",
+        )
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        try:
+            with opener.open(request, timeout=2.5) as response:
+                code = response.status
+                result = json.loads(response.read(256 * 1024))
+        except urllib.error.HTTPError as exc:
+            with exc:
+                code = exc.code
+                try:
+                    result = json.loads(exc.read(256 * 1024))
+                except (OSError, ValueError, HTTPException):
+                    result = {"ok": False, "error": f"iPad HTTP {code}"}
+        except (OSError, ValueError, HTTPException) as exc:
+            return 502, {"ok": False, "error": f"iPad 请求失败 · {exc}"}
+        if not isinstance(result, dict):
+            return 502, {"ok": False, "error": "iPad 返回了无效数据"}
+        return code, result
+
+    def status(self):
+        with self.changed:
+            state = {
+                "pid": os.getpid(), **self.config, "started_at": self.started_at,
+                "last_push_ts": self.last_push_ts, "last_push_status": self.last_push_status,
+                "last_error": self.last_error,
+            }
+            payload = self.last_payload
+        code, health = self.ipad_request("/v1/health", config=state)
+        if code != 200:
+            health = {"ok": False, "error": health.get("error", f"iPad HTTP {code}")}
+        return {
+            "agent": state, "ipad_health": health, "telemetry": latest_telemetry(),
+            "last_payload": payload, "log_tail": log_tail(), "themes": self.themes,
+        }
+
+    def update_config(self, payload):
+        with self.changed:
+            config = self.config.copy()
+            for key in config.keys() & payload.keys():
+                config[key] = config_value(key, payload[key])
+            if self.stop.is_set():
+                raise OSError("后台程序正在退出")
+            save_config(config)
+            self.config = config
+            self.changed.notify()
+        return config
+
+
+class ConsoleHandler(BaseHTTPRequestHandler):
+    def setup(self):
+        self.request.settimeout(5)
+        super().setup()
+
+    def log_message(self, format, *args):
+        pass
+
+    def send_body(self, status, mime, body):
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'none'; connect-src 'self'; "
+                         "script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; "
+                         "base-uri 'none'; form-action 'none'")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_json(self, status, result):
+        self.send_body(status, "application/json; charset=utf-8",
+                       json.dumps(result, ensure_ascii=False).encode("utf-8"))
+
+    def send_error_json(self, status, message):
+        self.send_json(status, {"ok": False, "error": message})
+
+    def valid_host(self):
+        port = self.server.server_port
+        if self.headers.get("Host") == f"127.0.0.1:{port}":
+            return True
+        self.send_error_json(403, "控制台仅接受本机访问")
+        return False
+
+    def do_GET(self):
+        if not self.valid_host():
+            return
+        path = self.path.split("?", 1)[0]
+        if path == "/":
+            try:
+                html = UI_FILE.read_bytes()
+            except OSError:
+                self.send_error_json(500, "无法读取控制台页面")
+            else:
+                self.send_body(200, "text/html; charset=utf-8", html)
+        elif path == "/api/ping":
+            self.send_json(200, {"ok": True, "pid": os.getpid()})
+        elif path == "/api/status":
+            self.send_json(200, self.server.agent.status())
+        else:
+            self.send_error_json(404, "接口不存在")
+
+    def read_json(self):
+        if self.headers.get_content_type() != "application/json":
+            raise ValueError("请求必须使用 JSON")
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 4096:
+                raise ValueError
+            result = json.loads(self.rfile.read(length))
+            if not isinstance(result, dict):
+                raise ValueError
+        except (OSError, ValueError) as exc:
+            raise ValueError("请求数据无效") from exc
+        return result
+
+    def do_POST(self):
+        if not self.valid_host():
+            return
+        if self.headers.get("Origin") not in (None, console_url(self.server.server_port)):
+            self.send_error_json(403, "控制台仅接受同源操作")
+            return
+        agent = self.server.agent
+        path = self.path.split("?", 1)[0]
+        try:
+            if path == "/api/push-now":
+                agent.run_push()
+                self.send_json(200, agent.status())
+            elif path == "/api/theme":
+                theme = self.read_json().get("theme")
+                if not any(item["id"] == theme for item in agent.themes):
+                    raise ValueError("请选择有效主题")
+                self.send_json(*agent.ipad_request("/v1/theme", {"theme": theme}))
+            elif path == "/api/weather/city":
+                value = self.read_json().get("city")
+                city = value.strip() if isinstance(value, str) else ""
+                if not city:
+                    raise ValueError("请输入城市名称")
+                self.send_json(*agent.ipad_request("/v1/weather/city", {"city": city}))
+            elif path == "/api/config":
+                config = agent.update_config(self.read_json())
+                self.send_json(200, {"ok": True, **config})
+            else:
+                self.send_error_json(404, "接口不存在")
+        except ValueError as exc:
+            self.send_error_json(400, str(exc))
+
+
+def serve_console(args):
+    agent = HostAgent(args)
+    with ThreadingHTTPServer(("127.0.0.1", args.ui_port), ConsoleHandler) as server:
+        server.agent = agent
+        server_thread = Thread(target=server.serve_forever, name="host-console", daemon=True)
+        push_thread = Thread(target=agent.push_loop, name="host-push", daemon=True)
+        if os.name == "nt" and not args.no_tray:
+            from win_tray import WindowsTray
+
+            agent.tray = WindowsTray(
+                LOG_DIR / "tray.ico", on_open=lambda: open_console(args.ui_port),
+                on_push=agent.request_push, on_open_logs=lambda: os.startfile(LOG_DIR),
+                on_exit=agent.shutdown,
+            )
+
+        def request_stop(signum, frame):
+            agent.shutdown()
+
+        signal.signal(signal.SIGINT, request_stop)
+        signal.signal(signal.SIGTERM, request_stop)
+        if hasattr(signal, "SIGBREAK"):
+            signal.signal(signal.SIGBREAK, request_stop)
+
+        server_thread.start()
+        push_thread.start()
+        try:
+            if args.open_ui:
+                open_console(args.ui_port)
+            if agent.tray is not None:
+                try:
+                    agent.tray.run(agent.stop)
+                except OSError as exc:
+                    report(f"ERR tray: {exc}", args)
+            while not agent.stop.wait(0.25):
+                pass
+        finally:
+            agent.shutdown()
+            server.shutdown()
+            push_thread.join()
+            with agent.push_lock:
+                pass
 
 
 def run_daemon(args):
-    stop = Event()
-
-    def request_stop(signum, frame):
-        stop.set()
-
-    signal.signal(signal.SIGINT, request_stop)
-    signal.signal(signal.SIGTERM, request_stop)
-    if hasattr(signal, "SIGBREAK"):
-        signal.signal(signal.SIGBREAK, request_stop)
+    if args.open_ui and console_is_running(args.ui_port):
+        open_console(args.ui_port)
+        return 0
 
     pid_lock = windows_pid_lock if os.name == "nt" else posix_pid_lock
     try:
         LOG_DIR.mkdir(parents=True, exist_ok=True)
         with pid_lock(LOG_DIR / "host-agent.pid") as acquired:
             if acquired:
-                while not stop.is_set():
-                    push_once(args)
-                    stop.wait(args.interval)
+                serve_console(args)
+            elif args.open_ui:
+                open_console(args.ui_port)
     except OSError as exc:
         report(f"ERR daemon: {exc}", args)
         return 1
@@ -364,26 +758,37 @@ def run_daemon(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--host", default="192.168.66.7")
-    parser.add_argument("--port", type=int, default=17832)
+    parser.add_argument("--host")
+    parser.add_argument("--port", type=int)
     parser.add_argument("--db", type=Path, default=Path.home() / ".cc-switch" / "cc-switch.db")
-    parser.add_argument("--interval", type=int, default=120, help="seconds between daemon pushes")
+    parser.add_argument("--interval", type=int, help="seconds between daemon pushes")
+    parser.add_argument("--ui-port", type=int, default=17833, help="loopback console port")
+    parser.add_argument("--open-ui", action="store_true", help="open the desktop console")
+    parser.add_argument("--no-tray", action="store_true", help="run without a system tray icon")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--once", action="store_true", help="collect and push once (default)")
     mode.add_argument("--daemon", action="store_true", help="push continuously as a single instance")
     mode.add_argument("--dry-run", action="store_true", help="print the payload without pushing")
     parser.add_argument("--quiet", action="store_true", help="suppress status messages")
     args = parser.parse_args()
-    if args.interval < 1:
-        parser.error("--interval must be positive")
-    if not 1 <= args.port <= 65535:
-        parser.error("--port must be between 1 and 65535")
+    config = load_config()
+    for key in config:
+        value = getattr(args, key)
+        try:
+            setattr(args, key, config[key] if value is None else config_value(key, value, minimum_interval=1))
+        except ValueError as exc:
+            parser.error(f"--{key}: {exc}")
+    if not 1 <= args.ui_port <= 65535:
+        parser.error("--ui-port must be between 1 and 65535")
+    if args.open_ui and (args.once or args.dry_run):
+        parser.error("--open-ui requires daemon mode")
 
     if args.dry_run:
         payload = collect_payload(args.db)
         print(json.dumps(payload, ensure_ascii=True, indent=2, allow_nan=False))
         return 0
-    if args.daemon:
+    if args.daemon or args.open_ui:
+        args.daemon = True
         return run_daemon(args)
     return push_once(args)
 
