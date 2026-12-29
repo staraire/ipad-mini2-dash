@@ -6,7 +6,7 @@
   "night_end": 7,
   "touch_wake": true,
   "battery_limit_enabled": true,
-  "charge_start": 70,
+  "charge_start": 78,
   "charge_end": 80,
   "tz_offset": 8,
   "weather_city": "南通",

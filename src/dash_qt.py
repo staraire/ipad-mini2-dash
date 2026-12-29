@@ -111,7 +111,7 @@ DEFAULT_CONFIG = {
     "night_end": 7,
     "touch_wake": True,
     "battery_limit_enabled": True,
-    "charge_start": 70,
+    "charge_start": 78,
     "charge_end": 80,
     "tz_offset": 8,
     "weather_city": "南通",
@@ -162,6 +162,10 @@ def load_config():
         bp = int(cfg.get("brightness_pct", 55))
     except (TypeError, ValueError):
         bp = 55
+    # Legacy 70-80 window never recharges while on charger direct-supply (0 mA draw); narrow it.
+    if int(cfg.get("charge_start", 78)) == 70 and int(cfg.get("charge_end", 80)) == 80:
+        cfg["charge_start"] = 78
+        upgraded = True
     clamped_bp = max(MIN_MANUAL_BRIGHTNESS, min(100, bp))
     if clamped_bp != cfg.get("brightness_pct"):
         cfg["brightness_pct"] = clamped_bp
@@ -1344,7 +1348,7 @@ class DashboardWindow(QWidget):
         t2 = make_label("电池保护（硬件阈值）", 32, "green", bold=True)
         s2.addWidget(t2)
         brow = QHBoxLayout()
-        bl = make_label("70% 恢复 → 80% 停充", 28, "text")
+        bl = make_label(f"{self.config.get('charge_start', 78)}% 恢复 → {self.config.get('charge_end', 80)}% 停充", 28, "text")
         self.bat_sw = ToggleSwitch(self.config.get("battery_limit_enabled", True))
         self.bat_sw.toggled.connect(self._on_bat_toggled)
         brow.addWidget(bl)
@@ -1717,7 +1721,7 @@ class DashboardWindow(QWidget):
         self.ov_net_down.setText(f"↓ {fmt_rate(self.sampler.net_down)}")
         self.ov_net_up.setText(f"↑ {fmt_rate(self.sampler.net_up)}")
 
-        lim = "70%→80%" if self.config.get("battery_limit_enabled", True) else "未限制"
+        lim = f"{self.config.get('charge_start', 78)}%→{self.config.get('charge_end', 80)}%" if self.config.get("battery_limit_enabled", True) else "未限制"
         self.ov_hw_vals["power"].setText(f"{sc} · {bat_pwr}")
         self.ov_hw_vals["voltage"].setText(bat_volt)
         self.ov_hw_vals["cycles"].setText(f"{bat_cyc} 次")
@@ -1808,7 +1812,7 @@ class DashboardWindow(QWidget):
         start_p = os.path.join(BAT_DIR, "charge_control_start_threshold")
         end_p = os.path.join(BAT_DIR, "charge_control_end_threshold")
         s, e = (
-            (int(self.config.get("charge_start", 70)), int(self.config.get("charge_end", 80)))
+            (int(self.config.get("charge_start", 78)), int(self.config.get("charge_end", 80)))
             if self.config.get("battery_limit_enabled", True)
             else (95, 100)
         )
