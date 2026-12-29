@@ -391,9 +391,9 @@ class BatteryWidget(QWidget):
         if self.charging:
             pill_text, pill_bg, pill_fg, pill_border = "充电中", QColor("#0f382a"), QColor(C_GREEN), QColor(C_GREEN)
         elif self.online:
-            pill_text, pill_bg, pill_fg, pill_border = "已插电·未充", QColor("#142b42"), QColor(C_SKY), QColor(C_SKY)
+            pill_text, pill_bg, pill_fg, pill_border = "已插线未充", QColor("#142b42"), QColor(C_SKY), QColor(C_SKY)
         else:
-            pill_text, pill_bg, pill_fg, pill_border = "未充电", QColor("#1e293b"), QColor(C_MUTED), QColor("#334155")
+            pill_text, pill_bg, pill_fg, pill_border = "未插线", QColor("#1e293b"), QColor(C_MUTED), QColor("#334155")
 
         if self.charging or self.cap >= 40:
             fill_c = QColor(C_GREEN)
@@ -1163,7 +1163,7 @@ class DashboardWindow(QWidget):
             self.apply_backlight()
 
         self.bat_widget.set_state(bat_cap, bat_status, bat_online)
-        sc = "充电中" if bat_status == "Charging" else ("已插电·未充" if bat_online else "未充电")
+        sc = "充电中" if bat_status == "Charging" else ("已插线未充" if bat_online else "未插线")
         self.power_lbl.setText(f"电源状态 · {sc} · {bat_pwr}")
         self.cycle_lbl.setText(f"循环 {bat_cyc} 次")
         self.bright_badge_lbl.setText(f"亮度 {self.config.get('brightness_pct', 55)}%")
