@@ -31,10 +31,27 @@ Get-ChildItem -Path "$RepoRoot\src\dash_modules" -Filter "*.py" | ForEach-Object
     $modContent | ssh -o StrictHostKeyChecking=no $Target "tr -d '\r' > /home/$User/dash-deploy/dash_modules/$($_.Name)"
 }
 
+$wpDir = "$RepoRoot\src\dash_modules\wallpapers"
+$hasWallpapers = $false
+if (Test-Path $wpDir) {
+    $wpFiles = Get-ChildItem -Path $wpDir -File | Where-Object { $_.Extension -match '\.(jpg|jpeg|png)$' }
+    if ($wpFiles.Count -gt 0) {
+        $hasWallpapers = $true
+        ssh -o StrictHostKeyChecking=no $Target "mkdir -p /home/$User/dash-deploy/dash_modules/wallpapers"
+        foreach ($wf in $wpFiles) {
+            Write-Host "    -> dash_modules/wallpapers/$($wf.Name) (binary b64)"
+            $wfB64 = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($wf.FullName))
+            $wfB64 | ssh -o StrictHostKeyChecking=no $Target "tr -d '\r\n' | base64 -d > /home/$User/dash-deploy/dash_modules/wallpapers/$($wf.Name)"
+        }
+    }
+}
+
+$wpCopy = if ($hasWallpapers) { "mkdir -p /opt/ipad-dash/dash_modules/wallpapers && cp -f /home/$User/dash-deploy/dash_modules/wallpapers/* /opt/ipad-dash/dash_modules/wallpapers/ && " } else { "" }
 $installCmd = "mkdir -p /opt/ipad-dash/dash_modules && " +
     "cp -f /home/$User/dash-deploy/dash_qt.py /opt/ipad-dash/dash_qt.py && " +
     "cp -f /home/$User/dash-deploy/dash_watchdog.py /opt/ipad-dash/dash_watchdog.py && " +
     "cp -f /home/$User/dash-deploy/dash_modules/*.py /opt/ipad-dash/dash_modules/ && " +
+    $wpCopy +
     "chmod +x /opt/ipad-dash/dash_qt.py /opt/ipad-dash/dash_watchdog.py && " +
     "rm -rf /home/$User/dash-deploy && rc-service ipad-dash restart"
 
@@ -48,6 +65,7 @@ if ($UpdateServices) {
         'cp -f /home/' + $User + '/dash-deploy/dash_qt.py /opt/ipad-dash/dash_qt.py && ' +
         'cp -f /home/' + $User + '/dash-deploy/dash_watchdog.py /opt/ipad-dash/dash_watchdog.py && ' +
         'cp -f /home/' + $User + '/dash-deploy/dash_modules/*.py /opt/ipad-dash/dash_modules/ && ' +
+        $wpCopy +
         'chmod +x /opt/ipad-dash/dash_qt.py /opt/ipad-dash/dash_watchdog.py && ' +
         'for s in ipad-dash orchard-a7-wifi battery-limit; do cp -f "/home/' + $User + '/dash-deploy/$s" "/etc/init.d/$s" && chmod +x "/etc/init.d/$s"; done && ' +
         'rm -rf /home/' + $User + '/dash-deploy && rc-service ipad-dash restart'

@@ -20,6 +20,8 @@ class Theme:
     green: str
     amber: str
     red: str
+    wallpaper: str = ""
+    card_alpha: int = 255
 
     def tint(self, role, percent=13):
         """Blend a role into the card for readable dark and light chip surfaces."""
@@ -56,7 +58,20 @@ THEMES = {
     "sakura": Theme("sakura", "樱花暖白", "#faf5f7", "#ffffff", "#fcf0f5",
                     "#e4ccd8", "#eddce6", "#1e1624", "#57435a", "#6d536c",
                     "#e11d48", "#7c3aed", "#047857", "#935106", "#ad1649"),
+    "wandering": Theme("wandering", "流浪地球", "#070d16", "#0c1624", "#09111d",
+                       "#2a527a", "#1a2c42", "#e8f3ff", "#9ec0de", "#6b8dab",
+                       "#38bdf8", "#f97316", "#34d399", "#fbbf24", "#f87171",
+                       wallpaper="wandering_earth.jpg", card_alpha=198),
+    "stardew": Theme("stardew", "星露谷", "#1d1410", "#2b1e16", "#231711",
+                     "#a6723e", "#473123", "#fdf3e1", "#e0c29b", "#aa8963",
+                     "#f59e0b", "#fb7185", "#4ade80", "#fbbf24", "#f87171",
+                     wallpaper="stardew_valley.jpg", card_alpha=208),
 }
+
+
+def hex_rgba(color_hex, alpha):
+    r, g, b = (int(color_hex[i:i+2], 16) for i in (1, 3, 5))
+    return f"rgba({r}, {g}, {b}, {max(0, min(255, int(alpha)))})"
 
 
 def get_theme(name):
@@ -85,14 +100,21 @@ def build_qss(theme):
         for name, role in (("PillOnline", "green"), ("PillOffline", "muted"),
                            ("PillCached", "amber"), ("PillReserved", "purple"), ("BadgePill", "sky"))
     )
+    central_bg = "transparent" if t.wallpaper else t.bg
+    card_bg = hex_rgba(t.card, t.card_alpha) if t.wallpaper else t.card
+    sub_bg = hex_rgba(t.inner, min(230, t.card_alpha + 12)) if t.wallpaper else t.inner
     return f"""
 QWidget {{ font-family: {FONT_CN}; font-size: 28px; color: {t.text}; }}
-#CentralWidget, QFrame#DetailOverlay, QGraphicsView {{ background: {t.bg}; border: none; }}
-QFrame#Card, QFrame#CardAlt, QFrame#DrawerSection {{
+#CentralWidget {{ background: {central_bg}; border: none; }}
+QFrame#DetailOverlay, QGraphicsView {{ background: {t.bg}; border: none; }}
+QFrame#Card, QFrame#CardAlt {{
+    background: {card_bg}; border: 2px solid {t.border}; border-radius: 24px;
+}}
+QFrame#DrawerSection {{
     background: {t.card}; border: 2px solid {t.border}; border-radius: 24px;
 }}
 QFrame#SubCard, QFrame#DetailBannerOffline {{
-    background: {t.inner}; border: 2px solid {t.border}; border-radius: 18px;
+    background: {sub_bg}; border: 2px solid {t.border}; border-radius: 18px;
 }}
 QFrame#DetailBannerOffline {{ background: {t.tint("amber", 8)}; }}
 QFrame#Rule {{ background: {t.border}; border: none; }}

@@ -505,6 +505,7 @@ class DashboardWindow(QWidget):
         self.config = load_config()
         self.theme = get_theme(self.config.get("theme"))
         self.config["theme"] = self.theme.name
+        self._bg_pixmap = None
         if not DESKTOP_MODE:
             try:
                 save_config(self.config)
@@ -656,9 +657,39 @@ class DashboardWindow(QWidget):
         except OSError as exc:
             print(f"[theme] could not persist {theme.name}: {exc}", flush=True)
 
+    def _load_wallpaper(self, theme):
+        if not theme.wallpaper:
+            self._bg_pixmap = None
+            return
+        path = os.path.join(SCRIPT_DIR, "dash_modules", "wallpapers", theme.wallpaper)
+        if not os.path.isfile(path):
+            self._bg_pixmap = None
+            return
+        pix = QPixmap(path)
+        if pix.isNull():
+            self._bg_pixmap = None
+            return
+        self._bg_pixmap = pix.scaled(
+            2048, 1536,
+            Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        if self._bg_pixmap is not None and not self._bg_pixmap.isNull():
+            x = (self.width() - self._bg_pixmap.width()) // 2
+            y = (self.height() - self._bg_pixmap.height()) // 2
+            p.drawPixmap(x, y, self._bg_pixmap)
+        else:
+            p.fillRect(self.rect(), QColor(self.theme.bg))
+        p.end()
+
     def _apply_theme(self):
         theme = self.theme
+        self._load_wallpaper(theme)
         QApplication.instance().setStyleSheet(build_qss(theme))
+        self.update()
         for widget in self.findChildren(QWidget):
             if isinstance(widget, Themed):
                 widget.apply_theme(theme)
