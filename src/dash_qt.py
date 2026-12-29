@@ -1858,7 +1858,8 @@ class DashboardWindow(QWidget):
 
     def _render_todo_card(self):
         snapshot = self.todo_snapshot
-        items = [item for item in snapshot["journal_items"] if not item["done"]] + snapshot["project_items"]
+        standalone_projects = [p for p in snapshot["project_items"] if not p.get("linked_in_journal")]
+        items = [item for item in snapshot["journal_items"] if not item["done"]] + standalone_projects
         self._todo_pill(self.td_pill)
         hhmm = snapshot.get("updated_hhmm")
         self.todo_footer.setText(f"更新 {hhmm}" if hhmm else "等待同步" if self.mcp_config else "未配置 MCP")
@@ -1876,9 +1877,15 @@ class DashboardWindow(QWidget):
             check.setVisible(not is_project)
             if is_project:
                 set_pill_style(badge, f"{item['done_count']}/{item['total_count']}", "PillReserved")
+            elif item.get("total_count"):
+                set_pill_style(badge, f"{item['done_count']}/{item['total_count']}", "PillReserved")
+            elif item.get("due"):
+                set_pill_style(badge, item["due"][5:], "PillCached")
             else:
                 set_pill_style(badge, TODO_CATEGORY_LABELS[item["category"]], "BadgePill")
-            text = " ".join(item["title"].split())
+            p_icon = item.get("priority_icon") or ""
+            raw_title = f"{p_icon} {item['title']}".strip() if p_icon else item["title"]
+            text = " ".join(raw_title.split())
             width = row.parentWidget().width() - 56 - 16 - badge.sizeHint().width()
             if not is_project:
                 width -= check.width() + 16
@@ -1909,10 +1916,12 @@ class DashboardWindow(QWidget):
                 widget.deleteLater()
 
         key = self.todo_filter
-        items = self.todo_snapshot["journal_items"] + self.todo_snapshot["project_items"]
-        filtered = [item for item in items if key == "all" or (
-            item["kind"] == "project" if key == "project" else item["category"] == key
-        )]
+        if key == "project":
+            filtered = list(self.todo_snapshot["project_items"])
+        else:
+            standalone_projects = [p for p in self.todo_snapshot["project_items"] if not p.get("linked_in_journal")]
+            items = self.todo_snapshot["journal_items"] + standalone_projects
+            filtered = [item for item in items if key == "all" or item["category"] == key]
         for item in filtered:
             layout.addWidget(self._todo_detail_row(item))
         if not filtered:

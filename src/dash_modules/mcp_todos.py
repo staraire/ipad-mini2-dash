@@ -24,9 +24,18 @@ MCP_DEFAULTS = {
     "archive_segment": "/Archive/",
     "task_marker": "🎯",
 }
-CHECKBOX = re.compile(r"^\s*-\s*\[([ xX])\]\s*(.+)$")
+CHECKBOX = re.compile(r"^\s*-\s*(?:\[([ xX/\-])\]|(⏳))\s*(.+)$")
 HEADING = re.compile(r"^ {0,3}(#{1,6})(?:\s+|$)(.*)$")
 DATE = r"\d{4}-\d{2}-\d{2}"
+WIKILINK = re.compile(r"\[\[([^\[\]|]+)(?:\|([^\[\]]+))?\]\]")
+PRIORITY_MAP = {
+    "🔺": 1,
+    "⏫": 2,
+    "🔼": 3,
+    "🔽": 5,
+    "⏬": 6,
+}
+PRIORITY_RE = re.compile(r"[🔺⏫🔼🔽⏬]\ufe0f?")
 CLOSED_STATUSES = {"done", "completed", "archived", "cancelled"}
 
 
@@ -138,34 +147,70 @@ class McpNoteClient:
 
 def clean_task_title(raw_text, marker="🎯"):
     text = raw_text.replace(marker, "")
-    text = re.sub(rf"[➕🛫📅✅]\ufe0f?\s*{DATE}\b", "", text)
-    text = re.sub(r"\[\[([^\[\]|]+)(?:\|([^\[\]]+))?\]\]", lambda m: m[2] or m[1], text)
-    text = re.sub(r"(?<!\S)#[\w/-]+", "", text)
+    text = PRIORITY_RE.sub("", text)
+    text = re.sub(rf"[➕🛫📅✅⏳]\ufe0f?\s*{DATE}\b", "", text)
+    text = WIKILINK.sub(lambda m: m[2] or m[1], text)
+    text = re.sub(r"(?<!\S)#[\w/\-\u4e00-\u9fff]+", "", text)
     return " ".join(text.split())
+
+
+def _parse_priority(text):
+    for icon, rank in PRIORITY_MAP.items():
+        if icon in text:
+            return rank, icon
+    return 4, ""
+
+
+def _parse_category(heading_cat, raw_text):
+    if "#工作" in raw_text or re.search(r"(?<!\S)#work\b", raw_text, re.IGNORECASE):
+        return "work"
+    if "#学习" in raw_text or re.search(r"(?<!\S)#study\b", raw_text, re.IGNORECASE):
+        return "study"
+    return heading_cat
 
 
 def parse_journal_tasks(path, content, marker="🎯"):
     note_date = re.search(DATE, PurePosixPath(path).name)
-    category = "other"
+    heading_cat = "other"
     items = []
     for line in content.splitlines():
         heading = HEADING.match(line)
         if heading:
-            category = "other"
+            heading_cat = "other"
             if heading[1] == "###":
                 match = re.search(r"\b(work|study)\b", heading[2], re.IGNORECASE)
                 if match:
-                    category = match[1].lower()
+                    heading_cat = match[1].lower()
             continue
         task = CHECKBOX.match(line)
-        if not task or task[1] != " " or marker not in task[2]:
+        if not task:
             continue
-        due = re.search(rf"📅\ufe0f?\s*({DATE})\b", task[2])
+        box_state, emoji_state, body = task[1], task[2], task[3]
+        if box_state in ("x", "X", "-") or marker not in body:
+            continue
+        in_progress = bool(emoji_state) or (box_state == "/")
+        due = re.search(rf"📅\ufe0f?\s*({DATE})\b", body)
+        start = re.search(rf"🛫\ufe0f?\s*({DATE})\b", body)
+        scheduled = re.search(rf"⏳\ufe0f?\s*({DATE})\b", body)
+        link = WIKILINK.search(body)
+        linked_project = link[1].strip() if link else None
+        priority, priority_icon = _parse_priority(body)
         items.append({
-            "path": path, "raw_line": line, "title": clean_task_title(task[2], marker),
-            "category": category, "due": due[1] if due else None,
+            "path": path,
+            "raw_line": line,
+            "title": clean_task_title(body, marker),
+            "category": _parse_category(heading_cat, body),
+            "priority": priority,
+            "priority_icon": priority_icon,
+            "due": due[1] if due else None,
+            "start": start[1] if start else None,
+            "scheduled": scheduled[1] if scheduled else None,
+            "linked_project": linked_project,
+            "in_progress": in_progress,
             "date": note_date[0] if note_date else None,
-            "done": False, "kind": "journal", "readonly": False,
+            "done": False,
+            "kind": "journal",
+            "readonly": False,
         })
     return items
 
@@ -202,23 +247,33 @@ def parse_project_note(path, content):
     for line in lines:
         task = CHECKBOX.match(line)
         if task:
-            subtasks.append({"title": clean_task_title(task[2]), "done": task[1] != " "})
+            subtasks.append({"title": clean_task_title(task[3]), "done": task[1] in ("x", "X")})
     return {
         "path": path, "title": PurePosixPath(path).name.removesuffix(".md"), "category": category,
         "status": status, "subtasks": subtasks,
         "done_count": sum(task["done"] for task in subtasks), "total_count": len(subtasks),
+        "linked_in_journal": False,
         "kind": "project", "readonly": True,
     }
 
 
-def _note_paths(client, keyword):
-    result = client.call_tool("note_list", {"keyword": keyword, "pageSize": 50})
-    if isinstance(result, dict):
-        result = result.get("notes", result.get("items"))
-    if not isinstance(result, list):
-        raise RuntimeError("MCP note list has an unexpected format")
-    paths = (note.get("path") if isinstance(note, dict) else note for note in result)
-    return dict.fromkeys(path for path in paths if isinstance(path, str) and path)
+def _note_paths(client, keyword, max_pages=3):
+    paths = []
+    for page in range(1, max_pages + 1):
+        result = client.call_tool("note_list", {"keyword": keyword, "page": page, "pageSize": 100})
+        has_more = False
+        if isinstance(result, dict):
+            has_more = bool(result.get("hasMore"))
+            result = result.get("notes", result.get("items"))
+        if not isinstance(result, list):
+            raise RuntimeError("MCP note list has an unexpected format")
+        for note in result:
+            p = note.get("path") if isinstance(note, dict) else note
+            if isinstance(p, str) and p:
+                paths.append(p)
+        if not has_more:
+            break
+    return list(dict.fromkeys(paths))
 
 
 def _now(tz_offset):
@@ -226,12 +281,25 @@ def _now(tz_offset):
 
 
 def _todo_counts(journal_items, project_items):
-    items = journal_items + project_items
+    standalone_projects = [p for p in project_items if not p.get("linked_in_journal")]
+    active_items = journal_items + standalone_projects
     return {
-        "total": len(items), "journal": len(journal_items), "project": len(project_items),
-        "work": sum(item["category"] == "work" for item in items),
-        "study": sum(item["category"] == "study" for item in items),
+        "total": len(active_items),
+        "journal": len(journal_items),
+        "project": len(project_items),
+        "standalone_project": len(standalone_projects),
+        "work": sum(item["category"] == "work" for item in active_items),
+        "study": sum(item["category"] == "study" for item in active_items),
     }
+
+
+def _date_sort_key(date_str):
+    if not date_str:
+        return 0
+    try:
+        return int(date_str.replace("-", ""))
+    except ValueError:
+        return 0
 
 
 def fetch_todos(cfg, tz_offset=8):
@@ -239,15 +307,14 @@ def fetch_todos(cfg, tz_offset=8):
     client.initialize()
     archive = cfg["archive_segment"]
     journal_prefix = cfg["journal_prefix"]
-    journal_keyword = f"{journal_prefix}{_now(tz_offset):%Y-%m}"
     journal_paths = [
-        path for path in _note_paths(client, journal_keyword)
+        path for path in _note_paths(client, journal_prefix)
         if path.startswith(journal_prefix) and archive not in path
     ]
+    journal_paths.sort(reverse=True)
     journal_items = []
-    for path in journal_paths[:31]:
+    for path in journal_paths[:100]:
         journal_items.extend(parse_journal_tasks(path, client.get_note_content(path), cfg["task_marker"]))
-    journal_items.sort(key=lambda item: item["date"] or "", reverse=True)
 
     tasks_prefix = cfg["tasks_prefix"]
     project_paths = [
@@ -255,10 +322,29 @@ def fetch_todos(cfg, tz_offset=8):
         if path.startswith(tasks_prefix) and archive not in path
     ]
     project_items = []
-    for path in project_paths[:25]:
+    for path in project_paths[:40]:
         project = parse_project_note(path, client.get_note_content(path))
         if project is not None:
             project_items.append(project)
+
+    # Link journal wikilink tasks to 400_Tasks/ projects to avoid double-counting in Home/All views
+    projects_by_title = {p["title"]: p for p in project_items}
+    for j in journal_items:
+        target = j.get("linked_project")
+        if target and target in projects_by_title:
+            proj = projects_by_title[target]
+            proj["linked_in_journal"] = True
+            j["subtasks"] = proj["subtasks"]
+            j["done_count"] = proj["done_count"]
+            j["total_count"] = proj["total_count"]
+
+    journal_items.sort(
+        key=lambda item: (
+            item.get("priority", 4),
+            item.get("due") or "9999-99-99",
+            -_date_sort_key(item.get("date")),
+        )
+    )
     project_items.sort(
         key=lambda item: (item["status"] == "in-progress", item["total_count"] - item["done_count"]),
         reverse=True,
@@ -281,7 +367,7 @@ def complete_journal_task(cfg, path, raw_line, tz_offset=8):
     ):
         raise ValueError("Only active journal tasks can be completed")
     task = CHECKBOX.fullmatch(raw_line)
-    if not task or task[1] != " " or len(raw_line.splitlines()) != 1:
+    if not task or task[1] not in (" ", "/") or len(raw_line.splitlines()) != 1:
         raise ValueError("Expected a single unchecked task line")
     new_line = raw_line[:task.start(1)] + "x" + raw_line[task.end(1):]
     if "✅" not in new_line:
