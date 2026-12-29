@@ -63,10 +63,10 @@ THEMES = {
                        "#27496b", "#162638", "#e6f2ff", "#8ab0cc", "#5b7b96",
                        "#38bdf8", "#ff6a00", "#22c55e", "#f59e0b", "#ef4444",
                        wallpaper="wandering_earth.jpg", card_alpha=208, style="ueg"),
-    "stardew": Theme("stardew", "星露谷", "#1d1410", "#f6e0b5", "#edd19e",
-                     "#6b3818", "#c9a573", "#3b1c0a", "#6b4226", "#8c6239",
-                     "#b85610", "#9c3556", "#2f7d32", "#b45309", "#b91c1c",
-                     wallpaper="stardew_valley.jpg", card_alpha=240, style="stardew"),
+    "stardew": Theme("stardew", "星露谷", "#140d0a", "#2d1e15", "#22160f",
+                     "#a8662c", "#3f2a1d", "#fdecc8", "#d9b686", "#a88456",
+                     "#fbbf24", "#f472b6", "#4ade80", "#fb923c", "#f87171",
+                     wallpaper="stardew_valley.jpg", card_alpha=224, style="stardew"),
 }
 
 
@@ -99,11 +99,22 @@ def build_qss(theme):
         topbar_qss = f"QFrame#TopBar {{ background: {hex_rgba(t.card, 200)}; border: 1px solid {t.border}; border-radius: 3px; }}"
         btn_extra = "border-width: 2px;"
     elif t.style == "stardew":
-        card_rad, sub_rad, btn_rad, pill_rad = 6, 6, 6, 8
+        card_rad, sub_rad, btn_rad, pill_rad = 0, 0, 0, 0
         home_card_qss = "QFrame#Card, QFrame#CardAlt { background: transparent; border: none; }"
-        overlay_card_qss = f"QFrame#DetailOverlay QFrame#Card, QFrame#DetailOverlay QFrame#CardAlt {{ background: {t.card}; border: 4px solid {t.border}; border-radius: 6px; }}"
-        topbar_qss = f"QFrame#TopBar {{ background: {hex_rgba(t.card, 240)}; border: 4px solid {t.border}; border-radius: 6px; }}"
-        btn_extra = "border-width: 3px;"
+        overlay_card_qss = (
+            f"QFrame#DetailOverlay QFrame#Card, QFrame#DetailOverlay QFrame#CardAlt {{ "
+            f"background: {t.card}; border-top: 4px solid #d98e46; border-left: 4px solid #d98e46; "
+            f"border-bottom: 4px solid #52280d; border-right: 4px solid #52280d; border-radius: 0px; }}"
+        )
+        topbar_qss = (
+            "QFrame#TopBar { background: rgba(45, 30, 21, 232); "
+            "border-top: 4px solid #d98e46; border-left: 4px solid #d98e46; "
+            "border-bottom: 4px solid #52280d; border-right: 4px solid #52280d; border-radius: 0px; }"
+        )
+        btn_extra = (
+            "border-top: 3px solid #d98e46; border-left: 3px solid #d98e46; "
+            "border-bottom: 3px solid #52280d; border-right: 3px solid #52280d;"
+        )
     else:
         card_rad, sub_rad, btn_rad, pill_rad = 24, 18, 18, 19
         card_bg = hex_rgba(t.card, t.card_alpha) if t.wallpaper else t.card

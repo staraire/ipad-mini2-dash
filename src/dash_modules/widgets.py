@@ -82,35 +82,44 @@ class ClickableCard(Themed, QFrame):
             return
 
         if style == "stardew":
-            # Authentic 3-layer Stardew Valley pixel wood frame + warm parchment
-            # 1. Outer dark espresso outline
+            # Authentic dark 16-bit Stardew pixel-art wooden frame (antialiasing OFF for razor pixels)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor("#3c1c08"))
-            p.drawRoundedRect(QRectF(0, 0, w, h), 8, 8)
-            # 2. Carved warm chestnut wood frame
-            p.setBrush(QColor("#b66828"))
-            p.drawRoundedRect(QRectF(3, 3, w - 6, h - 6), 5, 5)
-            # Top & left light wood bevel highlight
-            p.setBrush(QColor("#e5a250"))
-            p.drawRect(QRectF(5, 3, w - 10, 3))
-            p.drawRect(QRectF(3, 5, 3, h - 10))
-            # Bottom & right shadow bevel
-            p.setBrush(QColor("#7d4016"))
-            p.drawRect(QRectF(5, h - 6, w - 10, 3))
-            p.drawRect(QRectF(w - 6, 5, 3, h - 10))
-            # 3. Inner dark border enclosing aged parchment
-            p.setBrush(QColor("#4d260c"))
-            p.drawRect(QRectF(10, 10, w - 20, h - 20))
+            # 1. Outer dark pixel outline with notched corners
+            p.setBrush(QColor("#170b04"))
+            p.drawRect(QRectF(4, 0, w - 8, h))
+            p.drawRect(QRectF(0, 4, w, h - 8))
+            # 2. Warm dark oak wood frame
+            p.setBrush(QColor("#8f5222"))
+            p.drawRect(QRectF(4, 4, w - 8, h - 8))
+            # 3. Crisp top/left pixel bevel highlight
+            p.setBrush(QColor("#d98e46"))
+            p.drawRect(QRectF(4, 4, w - 8, 3))
+            p.drawRect(QRectF(4, 4, 3, h - 8))
+            # 4. Crisp bottom/right pixel bevel shadow
+            p.setBrush(QColor("#52280d"))
+            p.drawRect(QRectF(4, h - 7, w - 8, 3))
+            p.drawRect(QRectF(w - 7, 4, 3, h - 8))
+            # Subtle pixel wood-grain ticks along top and bottom border
+            p.setBrush(QColor("#693714"))
+            gx = 48.0
+            while gx < w - 56:
+                p.drawRect(QRectF(gx, 7, 16, 2))
+                p.drawRect(QRectF(gx + 22, h - 9, 12, 2))
+                gx += 84.0
+            # 5. Inner dark pixel outline enclosing deep oak card fill
+            p.setBrush(QColor("#170b04"))
+            p.drawRect(QRectF(11, 11, w - 22, h - 22))
             parch = QColor(self.theme.card)
             parch.setAlpha(self.theme.card_alpha)
             p.setBrush(parch)
-            p.drawRect(QRectF(13, 13, w - 26, h - 26))
-            # 4. Corner pixel rivets
+            p.drawRect(QRectF(14, 14, w - 28, h - 28))
+            # 6. Chunky pixel brass corner rivets
             for rx, ry in ((14, 14), (w - 22, 14), (14, h - 22), (w - 22, h - 22)):
-                p.setBrush(QColor("#4d260c"))
+                p.setBrush(QColor("#170b04"))
                 p.drawRect(QRectF(rx, ry, 8, 8))
-                p.setBrush(QColor("#e5a250"))
-                p.drawRect(QRectF(rx + 2, ry + 2, 3, 3))
+                p.setBrush(QColor("#fbbf24"))
+                p.drawRect(QRectF(rx + 2, ry + 2, 4, 4))
             p.end()
             return
 
@@ -183,7 +192,11 @@ class BatteryWidget(Themed, QWidget):
 
     def paintEvent(self, event):
         p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        style = getattr(self.theme, "style", "bento")
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, style != "stardew")
+        is_px = (style == "stardew")
+        p_rad = 0 if is_px else 18
+        b_rad = 0 if is_px else 7
 
         if self.charging:
             pill_text, role = "充电中", "green"
@@ -202,8 +215,8 @@ class BatteryWidget(Themed, QWidget):
             fill_c = QColor(self.theme.red)
 
         p.setBrush(pill_bg)
-        p.setPen(Qt.PenStyle.NoPen)
-        p.drawRoundedRect(QRectF(0, 4, 166, 48), 18, 18)
+        p.setPen(QPen(QColor("#d98e46"), 2.0) if is_px else Qt.PenStyle.NoPen)
+        p.drawRoundedRect(QRectF(0, 4, 166, 48), p_rad, p_rad)
         p.setPen(pill_fg)
         p.setFont(pixel_font(26, True))
         p.drawText(QRectF(0, 4, 166, 48), Qt.AlignmentFlag.AlignCenter, pill_text)
@@ -215,18 +228,18 @@ class BatteryWidget(Themed, QWidget):
         bx, by, bw, bh = 280, 12, 68, 32
         p.setPen(QPen(QColor(self.theme.muted), 2.5))
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawRoundedRect(QRectF(bx, by, bw, bh), 7, 7)
+        p.drawRoundedRect(QRectF(bx, by, bw, bh), b_rad, b_rad)
 
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(self.theme.muted))
-        p.drawRoundedRect(QRectF(bx + bw + 3, by + 9, 5, 14), 2.5, 2.5)
+        p.drawRoundedRect(QRectF(bx + bw + 3, by + 9, 5, 14), 0 if is_px else 2.5, 0 if is_px else 2.5)
 
         pad = 4.5
         max_w = bw - pad * 2
         inner_w = max_w * (self.cap / 100.0)
         if inner_w > 0:
             p.setBrush(fill_c)
-            p.drawRoundedRect(QRectF(bx + pad, by + pad, max(6.0, inner_w), bh - pad * 2), 4, 4)
+            p.drawRoundedRect(QRectF(bx + pad, by + pad, max(6.0, inner_w), bh - pad * 2), 0 if is_px else 4, 0 if is_px else 4)
 
         if self.charging:
             cx, cy = bx + bw / 2.0, by + bh / 2.0
@@ -367,13 +380,13 @@ class StackedBarWidget(Themed, QWidget):
 
     def paintEvent(self, event):
         p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        style = getattr(self.theme, "style", "bento")
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, style != "stardew")
         w = float(self.width())
         h = float(self.height())
-        style = getattr(self.theme, "style", "bento")
-        rad = 2.0 if style == "ueg" else (3.0 if style == "stardew" else h / 2.0)
+        rad = 2.0 if style == "ueg" else (0.0 if style == "stardew" else h / 2.0)
 
-        p.setPen(QPen(QColor("#4d260c"), 2.0) if style == "stardew" else Qt.PenStyle.NoPen)
+        p.setPen(QPen(QColor("#170b04"), 3.0) if style == "stardew" else Qt.PenStyle.NoPen)
         p.setBrush(QColor(self.theme.track))
         p.drawRoundedRect(QRectF(0, 0, w, h), rad, rad)
 
@@ -381,19 +394,26 @@ class StackedBarWidget(Themed, QWidget):
         if total <= 0:
             return
 
-        clip = QPainterPath()
-        clip.addRoundedRect(QRectF(0, 0, w, h), rad, rad)
-        p.setClipPath(clip)
+        if style != "stardew":
+            clip = QPainterPath()
+            clip.addRoundedRect(QRectF(0, 0, w, h), rad, rad)
+            p.setClipPath(clip)
 
-        x = 0.0
+        pad = 3.0 if style == "stardew" else 0.0
+        x = pad
+        usable_w = max(0.0, w - pad * 2)
         for val, col in zip(self.parts, self.ROLES):
             if val <= 0:
                 continue
-            seg_w = w * (val / total)
+            seg_w = usable_w * (val / total)
+            p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(getattr(self.theme, col)))
-            p.drawRect(QRectF(x, 0, seg_w + 0.5, h))
+            p.drawRect(QRectF(x, pad, seg_w + (0.0 if style == "stardew" else 0.5), h - pad * 2))
             x += seg_w
-        if style == "ueg":
+        if style == "stardew":
+            p.setBrush(QColor(255, 255, 255, 60))
+            p.drawRect(QRectF(pad, pad, usable_w, 3))
+        elif style == "ueg":
             p.setClipping(False)
             p.setPen(QPen(QColor(self.theme.card), 1.5))
             for i in range(1, 10):
@@ -423,13 +443,13 @@ class QuotaBarWidget(Themed, QWidget):
 
     def paintEvent(self, event):
         p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        style = getattr(self.theme, "style", "bento")
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, style != "stardew")
         w = float(self.width())
         h = float(self.height())
-        style = getattr(self.theme, "style", "bento")
-        rad = 2.0 if style == "ueg" else (3.0 if style == "stardew" else h / 2.0)
+        rad = 2.0 if style == "ueg" else (0.0 if style == "stardew" else h / 2.0)
 
-        p.setPen(QPen(QColor("#4d260c"), 2.0) if style == "stardew" else Qt.PenStyle.NoPen)
+        p.setPen(QPen(QColor("#170b04"), 3.0) if style == "stardew" else Qt.PenStyle.NoPen)
         p.setBrush(QColor(self.theme.track))
         p.drawRoundedRect(QRectF(0, 0, w, h), rad, rad)
 
@@ -440,12 +460,18 @@ class QuotaBarWidget(Themed, QWidget):
             fill_c = QColor(getattr(self.theme, self.role or quota_role(self.pct)))
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(fill_c)
-            pad = 2.0 if style == "stardew" else 0.0
-            p.drawRoundedRect(QRectF(pad, pad, max(0.0, min(w - pad * 2, fill_w - pad)), h - pad * 2), max(1.0, rad - 1), max(1.0, rad - 1))
+            pad = 3.0 if style == "stardew" else 0.0
+            fw = max(0.0, min(w - pad * 2, fill_w - pad))
+            p.drawRoundedRect(QRectF(pad, pad, fw, h - pad * 2), max(0.0, rad - 1), max(0.0, rad - 1))
             if style == "stardew":
-                hi = QColor(255, 255, 255, 85)
-                p.setBrush(hi)
-                p.drawRect(QRectF(pad + 1, pad + 1, max(0.0, min(w - pad * 2 - 2, fill_w - pad - 2)), 3))
+                p.setBrush(QColor(255, 255, 255, 85))
+                p.drawRect(QRectF(pad, pad, fw, 3))
+                # Chunky 16-bit pixel step dividers
+                p.setPen(QPen(QColor(0, 0, 0, 70), 2.0))
+                bx = pad + 14.0
+                while bx < pad + fw - 4:
+                    p.drawLine(QPointF(bx, pad), QPointF(bx, h - pad))
+                    bx += 14.0
             elif style == "ueg":
                 p.setPen(QPen(QColor(self.theme.card), 2.0))
                 step = w / 8.0
