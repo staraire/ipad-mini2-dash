@@ -7,3 +7,6 @@ config/config.json
 logs/
 .DS_Store
 Thumbs.db
+config/local*.json
+*secrets*.json
+.desktop-secrets.json

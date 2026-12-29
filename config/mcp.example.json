@@ -1,0 +1,15 @@
+{
+  "mcp": {
+    "url": "http://mcp.example.local:9000/api/mcp",
+    "token": "<BEARER_TOKEN>",
+    "vault": "MyVault",
+    "client": "ObsidianPlugin",
+    "client_version": "0.0.1",
+    "client_name": "Desktop",
+    "journal_prefix": "100_Journal/",
+    "tasks_prefix": "400_Tasks/",
+    "archive_segment": "/Archive/",
+    "task_marker": "🎯",
+    "allow_complete_journal": true
+  }
+}

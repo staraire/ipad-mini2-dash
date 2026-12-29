@@ -21,6 +21,7 @@ def cache_path(filename: str) -> str:
 
 AI_CACHE_FILE = cache_path("ipad-dash-ai-usage.json")
 TODO_CACHE_FILE = cache_path("ipad-dash-todos.json")
+PUSHED_TODO_CACHE_FILE = cache_path("ipad-dash-pushed-todos.json")
 
 
 def load_tmp_json(path: str):
@@ -32,13 +33,33 @@ def load_tmp_json(path: str):
 
 
 def save_tmp_json(path: str, data) -> None:
+    tmp = None
     try:
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=os.path.dirname(path), delete=False
+        ) as f:
+            tmp = f.name
             json.dump(data, f, ensure_ascii=False)
         os.replace(tmp, path)
     except Exception:
-        pass
+        if tmp is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+
+
+def load_pushed_todos(*, migrate_legacy=False):
+    items = load_tmp_json(PUSHED_TODO_CACHE_FILE)
+    if isinstance(items, list):
+        return items
+    # Older releases stored pushed lists at the path now used for MCP snapshots.
+    items = load_tmp_json(TODO_CACHE_FILE)
+    if not isinstance(items, list):
+        return None
+    if migrate_legacy:
+        save_tmp_json(PUSHED_TODO_CACHE_FILE, items)
+    return items
 
 
 class DashApiBridge(QObject):
@@ -100,8 +121,7 @@ class DashApiServer:
                     self._send_json(200, {"ok": True, **st})
                     return
                 if path == "/v1/todos":
-                    data = load_tmp_json(TODO_CACHE_FILE)
-                    items = data if isinstance(data, list) else []
+                    items = load_pushed_todos() or []
                     self._send_json(200, {"ok": True, "items": items})
                     return
                 self._send_json(404, {"ok": False, "error": "not found"})
@@ -151,7 +171,7 @@ class DashApiServer:
                         self._send_json(400, {"ok": False, "error": "expected list of items"})
                         return
                     cleaned = items[:50]
-                    save_tmp_json(TODO_CACHE_FILE, cleaned)
+                    save_tmp_json(PUSHED_TODO_CACHE_FILE, cleaned)
                     bridge.todos_received.emit(cleaned)
                     self._send_json(200, {"ok": True, "count": len(cleaned)})
                     return

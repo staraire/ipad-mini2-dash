@@ -49,6 +49,7 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QScroller,
+    QSizePolicy,
     QSlider,
     QVBoxLayout,
     QWidget,
@@ -61,11 +62,12 @@ except Exception:
 
 from dash_modules.http_api import (
     AI_CACHE_FILE,
-    TODO_CACHE_FILE,
     DashApiBridge,
     DashApiServer,
+    load_pushed_todos,
     load_tmp_json,
 )
+from dash_modules.mcp_todos import TodoWorker, load_mcp_config
 from dash_modules.theme import (
     FONT_MONO,
     THEMES,
@@ -94,6 +96,7 @@ DESKTOP_MODE = ("--desktop" in sys.argv) or (os.name == "nt")
 
 BASE_DIR = os.path.dirname(SCRIPT_DIR) if DESKTOP_MODE else "/opt/ipad-dash"
 CONFIG_PATH = os.path.join(BASE_DIR, ".desktop-config.json" if DESKTOP_MODE else "config.json")
+SECRETS_PATH = os.path.join(BASE_DIR, ".desktop-secrets.json" if DESKTOP_MODE else "secrets.json")
 BAT_DIR = "/sys/class/power_supply/battery"
 CHARGER_ONLINE_PATH = "/sys/class/power_supply/lightning/online"
 KEY_DEV = "/dev/input/event0"
@@ -124,6 +127,7 @@ DEFAULT_CONFIG = {
 }
 
 DEFAULT_POOL_SLOTS = ("Gemini", "Claude & GPT", "Codex")
+TODO_CATEGORY_LABELS = {"work": "工作", "study": "学习", "other": "日常", "project": "大任务"}
 
 
 def read_text(path, default=""):
@@ -521,9 +525,22 @@ class DashboardWindow(QWidget):
         self.weather_state = "loading"
         self._weather_request = None
         self.ai_data = load_tmp_json(AI_CACHE_FILE)
-        self.todos = load_tmp_json(TODO_CACHE_FILE)
-        if not isinstance(self.todos, list):
-            self.todos = []
+        self.mcp_config = load_mcp_config(SECRETS_PATH)
+        self.todo_worker = TodoWorker(self)
+        self.todo_worker.todos_updated.connect(self._on_mcp_todos_updated)
+        self.todo_worker.todo_error.connect(self._on_todo_error)
+        self.todo_worker.todo_completed.connect(self._on_todo_completed)
+        self.todo_mcp_synced = False
+        self.todo_fetching = False
+        self.todo_pending = None
+        self.todo_filter = "all"
+        pushed_todos = load_pushed_todos(migrate_legacy=True)
+        self.todo_snapshot = (
+            (self.todo_worker.snapshot if self.mcp_config else None)
+            or self._pushed_todo_snapshot(pushed_todos, "cached")
+            or {"freshness": "offline" if self.mcp_config else "unconfigured",
+                "journal_items": [], "project_items": [], "counts": {"total": 0}}
+        )
 
         if not DESKTOP_MODE:
             self.setCursor(Qt.CursorShape.BlankCursor)
@@ -566,9 +583,14 @@ class DashboardWindow(QWidget):
         self.weather_timer.timeout.connect(self.refresh_weather)
         self.weather_timer.start(20 * 60 * 1000)
 
+        if self.mcp_config:
+            self.todo_timer = QTimer(self)
+            self.todo_timer.timeout.connect(self.refresh_todos)
+            self.todo_timer.start(300_000)
+            QTimer.singleShot(2000, self.refresh_todos)
+
         self.update_clock()
         self.update_stats()
-        self._render_todo_card()
         self._update_city_buttons()
 
         # Delay initial weather fetch slightly so UI renders immediately
@@ -597,6 +619,7 @@ class DashboardWindow(QWidget):
 
     def _health_state(self) -> dict:
         quotas = (self.ai_data or {}).get("quotas") if isinstance(self.ai_data, dict) else None
+        todos = self.todo_snapshot
         return {
             "theme": self.theme.name,
             "city": self.config.get("weather_city", "南通"),
@@ -605,7 +628,8 @@ class DashboardWindow(QWidget):
             "ai_usage_online": self._ai_is_online(),
             "ai_last_push": (self.ai_data or {}).get("received_epoch"),
             "quota_pools": len(quotas) if isinstance(quotas, list) else 0,
-            "todo_count": len(self.todos),
+            "todo_freshness": todos["freshness"],
+            "todo_count": todos["counts"]["total"],
         }
 
     # ------------------------------------------------------------------
@@ -646,6 +670,7 @@ class DashboardWindow(QWidget):
             button.style().polish(button)
         self._render_weather_card()
         self._render_weather_overlay()
+        self._render_todos()
         self.theme_changed.emit(theme)
 
     # Each span includes its internal gutters, just like a 12-column grid.
@@ -822,8 +847,8 @@ class DashboardWindow(QWidget):
         return card
 
     def _todo_card(self):
-        card = QFrame()
-        card.setObjectName("Card")
+        card = ClickableCard()
+        card.clicked.connect(lambda: self.open_overlay("todo"))
         layout = card_layout(card)
         header = QHBoxLayout()
         header.addWidget(make_label("待办事项", 36, bold=True), 1)
@@ -832,23 +857,32 @@ class DashboardWindow(QWidget):
         layout.addLayout(header)
         self.todo_rows = []
         for _ in range(4):
-            layout.addWidget(rule())
-            row = QHBoxLayout()
-            row.setSpacing(20)
-            check = QLabel()
-            check.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            check.setFixedSize(38, 38)
-            title = make_label("", 28)
-            title.setWordWrap(True)
-            title.setFixedWidth(530)
-            title.setFixedHeight(100)
+            divider = rule()
+            layout.addWidget(divider)
+            row_widget = QWidget()
+            row_widget.setMinimumHeight(86)
+            row = QHBoxLayout(row_widget)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(16)
+            check = make_label("☐", 38, "sky", center=True)
+            check.setFixedWidth(42)
+            title = make_label("", 30)
+            title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+            badge = QLabel()
             row.addWidget(check)
             row.addWidget(title, 1)
-            layout.addLayout(row, 1)
-            self.todo_rows.append((check, title))
+            row.addWidget(badge)
+            layout.addWidget(row_widget)
+            self.todo_rows.append((divider, row_widget, check, title, badge))
+        self.todo_card_empty = make_label("", 30, "muted")
+        layout.addWidget(self.todo_card_empty)
+        layout.addStretch(1)
         layout.addWidget(rule())
-        self.todo_footer = make_label("", 26, "muted")
-        layout.addWidget(self.todo_footer)
+        footer = QHBoxLayout()
+        self.todo_footer = make_label("", 28, "muted")
+        footer.addWidget(self.todo_footer, 1)
+        footer.addWidget(make_label("全部待办 ›", 28, "sky", bold=True))
+        layout.addLayout(footer)
         return card
 
     def _device_card(self):
@@ -893,6 +927,7 @@ class DashboardWindow(QWidget):
         hdr = QHBoxLayout()
         hdr.setSpacing(20)
         back_btn = QPushButton("‹ 返回")
+        back_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         back_btn.setObjectName("BackBtn")
         back_btn.clicked.connect(self.close_overlay)
         hdr.addWidget(back_btn)
@@ -907,6 +942,48 @@ class DashboardWindow(QWidget):
         self._build_weather_overlay()
         self._build_ai_overlay()
         self._build_device_overlay()
+        self._build_todo_overlay()
+
+    def _build_todo_overlay(self):
+        ov, layout, header, _ = self._make_overlay_shell("待办事项", "sky")
+        self.todo_overlay = ov
+        self.todo_ov_pill = QLabel()
+        header.addWidget(self.todo_ov_pill)
+        self.todo_refresh_btn = QPushButton("立即刷新")
+        self.todo_refresh_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.todo_refresh_btn.setObjectName("ActionBtn")
+        self.todo_refresh_btn.clicked.connect(self.refresh_todos)
+        header.addWidget(self.todo_refresh_btn)
+
+        tabs = QHBoxLayout()
+        self.todo_tabs = {}
+        for key, label in (("all", "全部"), ("work", "工作"), ("study", "学习"), ("project", "大任务")):
+            btn = QPushButton(label)
+            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            btn.clicked.connect(lambda checked, tab=key: self._select_todo_filter(tab))
+            self.todo_tabs[key] = btn
+            tabs.addWidget(btn)
+        tabs.addStretch(1)
+        layout.addLayout(tabs)
+
+        self.todo_notice = make_label("", 28, "amber")
+        self.todo_notice.hide()
+        layout.addWidget(self.todo_notice)
+        self.todo_notice_timer = QTimer(ov)
+        self.todo_notice_timer.setSingleShot(True)
+        self.todo_notice_timer.timeout.connect(self.todo_notice.hide)
+
+        self.todo_scroll = QScrollArea()
+        self.todo_scroll.setWidgetResizable(True)
+        self.todo_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        QScroller.grabGesture(self.todo_scroll.viewport(), QScroller.ScrollerGestureType.LeftMouseButtonGesture)
+        inner = QWidget()
+        self.todo_list_layout = QVBoxLayout(inner)
+        self.todo_list_layout.setContentsMargins(0, 0, 12, 0)
+        self.todo_list_layout.setSpacing(16)
+        self.todo_scroll.setWidget(inner)
+        layout.addWidget(self.todo_scroll, 1)
+        self.todo_complete_buttons = []
 
     def _build_weather_overlay(self):
         ov, lay, hdr, self.wx_ov_title = self._make_overlay_shell("天气预报", "sky")
@@ -1206,6 +1283,7 @@ class DashboardWindow(QWidget):
             "weather": self.weather_overlay,
             "ai": self.ai_overlay,
             "device": self.device_overlay,
+            "todo": self.todo_overlay,
         }
 
     def open_overlay(self, name: str):
@@ -1223,6 +1301,8 @@ class DashboardWindow(QWidget):
             self._render_weather_overlay()
         elif name == "device":
             self._render_device_overlay()
+        elif name == "todo":
+            self._render_todo_overlay()
 
     def close_overlay(self):
         for ov in self._overlay_map().values():
@@ -1368,7 +1448,7 @@ class DashboardWindow(QWidget):
         for name, state in (
             ("天气预报 (Open-Meteo)", "已启用"),
             ("AI 5h/周额度 (PUT /v1/ai-usage)", "已就绪"),
-            ("待办事项 (PUT /v1/todos)", "已就绪"),
+            ("待办事项 (MCP / PUT /v1/todos)", "已配置 MCP" if self.mcp_config else "已就绪"),
             ("主题外观 (PUT /v1/theme)", "已就绪"),
         ):
             r = QHBoxLayout()
@@ -1677,34 +1757,211 @@ class DashboardWindow(QWidget):
                 self.ai_ov_tools_box.addWidget(row)
 
     # ------------------------------------------------------------------
-    # Todo Board (Reserved)
+    # Todo Board
     # ------------------------------------------------------------------
+    def _pushed_todo_snapshot(self, items, freshness):
+        if items is None:
+            return None
+        entries = []
+        for item in items:
+            if not isinstance(item, dict):
+                item = {"title": item}
+            category = item.get("category")
+            entries.append({
+                "title": str(item.get("title") or "—"), "kind": "push", "readonly": True,
+                "category": category if category in ("work", "study") else "other",
+                "done": bool(item.get("done")),
+            })
+        return {
+            "source": "push", "freshness": freshness,
+            "updated_hhmm": fmt_reset_ts(time.time(), self._tz_offset()) if freshness == "current" else None,
+            "journal_items": entries, "project_items": [], "counts": {"total": len(entries)},
+        }
+
     def _on_todos_received(self, items: list):
-        self.todos = list(items)
+        if not self.todo_mcp_synced:
+            self.todo_snapshot = self._pushed_todo_snapshot(items, "current")
+            self._render_todos()
+
+    def refresh_todos(self):
+        if not self.mcp_config or self.todo_fetching or self.todo_pending:
+            return
+        if self.todo_worker.fetch_async(self.mcp_config, self._tz_offset()):
+            self.todo_fetching = True
+            self.todo_notice.hide()
+            self._update_todo_controls()
+
+    def _on_mcp_todos_updated(self, snapshot):
+        if snapshot["freshness"] == "current":
+            self.todo_mcp_synced = True
+            self.todo_fetching = False
+        elif not self.todo_mcp_synced and self.todo_snapshot.get("source") == "push":
+            return
+        self.todo_snapshot = snapshot
+        self._render_todos()
+
+    def _on_todo_error(self, message):
+        self.todo_fetching = False
+        self._show_todo_notice(message)
+        self._update_todo_controls()
+
+    def _complete_todo(self, path, raw_line):
+        if not self._can_complete_todos():
+            return
+        if self.todo_worker.complete_async(self.mcp_config, path, raw_line, self._tz_offset()):
+            self.todo_pending = (path, raw_line)
+            self._show_todo_notice("提交中...")
+            self._update_todo_controls()
+
+    def _on_todo_completed(self, ok, message):
+        self.todo_pending = None
+        if ok:
+            self.refresh_todos()
+        self._show_todo_notice(message, transient=ok)
+        self._update_todo_controls()
+
+    def _show_todo_notice(self, message, *, transient=False):
+        self.todo_notice_timer.stop()
+        self.todo_notice.setText(message)
+        self.todo_notice.show()
+        if transient:
+            self.todo_notice_timer.start(2500)
+
+    def _can_complete_todos(self):
+        return bool(
+            self.mcp_config and self.mcp_config.get("allow_complete_journal", True)
+            and self.todo_mcp_synced and not self.todo_fetching and not self.todo_pending
+        )
+
+    def _update_todo_controls(self):
+        self.todo_refresh_btn.setEnabled(bool(self.mcp_config and not self.todo_fetching and not self.todo_pending))
+        self.todo_refresh_btn.setText("刷新中..." if self.todo_fetching else "立即刷新")
+        can_complete = self._can_complete_todos()
+        for btn in self.todo_complete_buttons:
+            btn.setEnabled(can_complete)
+
+    def _todo_pill(self, label):
+        freshness = self.todo_snapshot["freshness"]
+        if freshness == "current":
+            set_pill_style(label, f"{self.todo_snapshot['counts']['total']} 项", "PillOnline")
+        else:
+            text, style = {
+                "cached": ("已缓存", "PillCached"), "unconfigured": ("未配置", "PillReserved"),
+                "offline": ("离线", "PillOffline"),
+            }[freshness]
+            set_pill_style(label, text, style)
+
+    def _render_todos(self):
         self._render_todo_card()
+        if self.active_overlay == "todo":
+            self._render_todo_overlay()
 
     def _render_todo_card(self):
-        hints = ("待接入待办清单", "可接入 Obsidian 任务", "接收主机推送", "显示任务完成状态")
-        if self.todos:
-            done_count = sum(bool(t.get("done")) for t in self.todos if isinstance(t, dict))
-            set_pill_style(self.td_pill, f"{len(self.todos)} 项", "PillOnline")
-            more = f" · 另有 {len(self.todos) - 4} 项" if len(self.todos) > 4 else ""
-            self.todo_footer.setText(f"已完成 {done_count} / {len(self.todos)}{more}")
-        else:
-            set_pill_style(self.td_pill, "预留", "PillReserved")
-            self.todo_footer.setText("接口  ·  PUT /v1/todos")
+        snapshot = self.todo_snapshot
+        items = [item for item in snapshot["journal_items"] if not item["done"]] + snapshot["project_items"]
+        self._todo_pill(self.td_pill)
+        hhmm = snapshot.get("updated_hhmm")
+        self.todo_footer.setText(f"更新 {hhmm}" if hhmm else "等待同步" if self.mcp_config else "未配置 MCP")
+        self.todo_card_empty.setText("暂无未完成的待办")
+        self.todo_card_empty.setVisible(not items and snapshot["freshness"] in ("current", "cached"))
 
-        for index, (check, title) in enumerate(self.todo_rows):
-            item = self.todos[index] if index < len(self.todos) else None
-            done = isinstance(item, dict) and bool(item.get("done"))
-            set_pill_style(check, "✓" if done else "", "Checked" if done else "Check")
-            if item is None:
-                text = hints[index] if not self.todos else "—"
+        for index, (divider, row, check, title, badge) in enumerate(self.todo_rows):
+            visible = index < len(items)
+            divider.setVisible(visible)
+            row.setVisible(visible)
+            if not visible:
+                continue
+            item = items[index]
+            is_project = item["kind"] == "project"
+            check.setVisible(not is_project)
+            if is_project:
+                set_pill_style(badge, f"{item['done_count']}/{item['total_count']}", "PillReserved")
             else:
-                text = str(item.get("title", "—") if isinstance(item, dict) else item)
-            set_tone(title, "muted" if done or item is None else "text")
-            text = " ".join(text.split())
-            title.setText(title.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, 980))
+                set_pill_style(badge, TODO_CATEGORY_LABELS[item["category"]], "BadgePill")
+            text = " ".join(item["title"].split())
+            width = row.parentWidget().width() - 56 - 16 - badge.sizeHint().width()
+            if not is_project:
+                width -= check.width() + 16
+            title.setText(title.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, width))
+
+    def _select_todo_filter(self, key):
+        self.todo_filter = key
+        self.todo_scroll.verticalScrollBar().setValue(0)
+        self._render_todo_overlay()
+
+    def _render_todo_overlay(self):
+        self._todo_pill(self.todo_ov_pill)
+        for key, btn in self.todo_tabs.items():
+            object_name = "TabBtnActive" if key == self.todo_filter else "TabBtn"
+            if btn.objectName() != object_name:
+                btn.setObjectName(object_name)
+                btn.style().unpolish(btn)
+                btn.style().polish(btn)
+
+        scroll = self.todo_scroll.verticalScrollBar()
+        scroll_position = scroll.value()
+        self.todo_complete_buttons.clear()
+        layout = self.todo_list_layout
+        while layout.count():
+            widget = layout.takeAt(0).widget()
+            if widget is not None:
+                widget.hide()
+                widget.deleteLater()
+
+        key = self.todo_filter
+        items = self.todo_snapshot["journal_items"] + self.todo_snapshot["project_items"]
+        filtered = [item for item in items if key == "all" or (
+            item["kind"] == "project" if key == "project" else item["category"] == key
+        )]
+        for item in filtered:
+            layout.addWidget(self._todo_detail_row(item))
+        if not filtered:
+            empty = {
+                "offline": "等待同步", "unconfigured": "未配置 MCP",
+            }.get(self.todo_snapshot["freshness"], "暂无待办")
+            layout.addWidget(make_label(empty, 32, "muted", center=True))
+        layout.addStretch(1)
+        layout.activate()
+        scroll.setValue(scroll_position)
+        self._update_todo_controls()
+
+    def _todo_detail_row(self, item):
+        card = QFrame()
+        card.setObjectName("Card")
+        layout = card_layout(card)
+        header = QHBoxLayout()
+        header.setSpacing(20)
+        is_project = item["kind"] == "project"
+        if item["kind"] == "journal" and not item["readonly"]:
+            btn = QPushButton("☐")
+            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            btn.setFixedSize(88, 76)
+            btn.setAccessibleName(f"完成 {item['title']}")
+            btn.clicked.connect(lambda checked, path=item["path"], line=item["raw_line"]: self._complete_todo(path, line))
+            self.todo_complete_buttons.append(btn)
+            header.addWidget(btn)
+        elif not is_project:
+            header.addWidget(make_label("☑" if item["done"] else "☐", 38, "muted"))
+        title = make_label(item["title"], 34, bold=True)
+        title.setWordWrap(True)
+        header.addWidget(title, 1)
+        badge = QLabel()
+        if is_project:
+            set_pill_style(badge, f"大任务 · 只读 · {item['done_count']}/{item['total_count']}", "PillReserved")
+        else:
+            if item.get("due"):
+                header.addWidget(make_label(f"截止 {item['due']}", 28, "muted"))
+            set_pill_style(badge, TODO_CATEGORY_LABELS[item["category"]], "BadgePill")
+        header.addWidget(badge, 0, Qt.AlignmentFlag.AlignVCenter)
+        layout.addLayout(header)
+        if is_project and item["subtasks"]:
+            layout.addWidget(rule())
+            for subtask in item["subtasks"]:
+                check, tone = ("☑", "muted") if subtask["done"] else ("☐", "text")
+                label = make_label(f"{check}  {subtask['title']}", 28, tone)
+                label.setWordWrap(True)
+                layout.addWidget(label)
+        return card
 
     # ------------------------------------------------------------------
     # Device detail overlay
