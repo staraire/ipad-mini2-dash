@@ -82,7 +82,7 @@ alerts = []
 try:
     dm = subprocess.check_output(["dmesg"], stderr=subprocess.DEVNULL, timeout=4).decode("utf-8", "replace")
     pat = re.compile(r"I/O error|RTKit crashed|I/O stuck|EXT4-fs|tristar|charger|Out of memory|oom-kill|panic", re.I)
-    alerts = [ln for ln in dm.splitlines() if pat.search(ln)][-15:]
+    alerts = [ln for ln in dm.splitlines() if pat.search(ln) and "PANICLOG not yet written" not in ln][-15:]
 except Exception:
     pass
 
@@ -151,13 +151,17 @@ function Invoke-CollectOnce {
 
     $raw = $null
     $sshErr = $null
+    $prevEap = $ErrorActionPreference
     try {
+        $ErrorActionPreference = "Continue"
         $target = "$User@$HostName"
-        $raw = & ssh -o ConnectTimeout=5 -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL $target "echo $RemoteB64 | base64 -d | python3 -" 2>&1
+        $raw = & ssh -o ConnectTimeout=5 -o BatchMode=yes -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL $target "echo $RemoteB64 | base64 -d | python3 -" 2>&1
         $exitCode = $LASTEXITCODE
     } catch {
         $exitCode = 1
         $sshErr = $_.Exception.Message
+    } finally {
+        $ErrorActionPreference = $prevEap
     }
 
     $jsonLine = $null
