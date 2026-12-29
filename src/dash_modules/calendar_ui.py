@@ -99,9 +99,11 @@ class CalendarDayCell(QWidget):
             border_c.setAlpha(70)
             border_w = 1.0
 
+        style = getattr(t, "style", "bento")
+        rad = 2.0 if style == "ueg" else (5.0 if style == "stardew" else 18.0)
         p.setBrush(bg)
         p.setPen(QPen(border_c, border_w))
-        p.drawRoundedRect(r, 18, 18)
+        p.drawRoundedRect(r, rad, rad)
 
         # Solar day number color
         is_weekend = self.day_date.weekday() >= 5

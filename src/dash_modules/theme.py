@@ -22,6 +22,7 @@ class Theme:
     red: str
     wallpaper: str = ""
     card_alpha: int = 255
+    style: str = "bento"
 
     def tint(self, role, percent=13):
         """Blend a role into the card for readable dark and light chip surfaces."""
@@ -58,14 +59,14 @@ THEMES = {
     "sakura": Theme("sakura", "樱花暖白", "#faf5f7", "#ffffff", "#fcf0f5",
                     "#e4ccd8", "#eddce6", "#1e1624", "#57435a", "#6d536c",
                     "#e11d48", "#7c3aed", "#047857", "#935106", "#ad1649"),
-    "wandering": Theme("wandering", "流浪地球", "#070d16", "#0c1624", "#09111d",
-                       "#2a527a", "#1a2c42", "#e8f3ff", "#9ec0de", "#6b8dab",
-                       "#38bdf8", "#f97316", "#34d399", "#fbbf24", "#f87171",
-                       wallpaper="wandering_earth.jpg", card_alpha=198),
-    "stardew": Theme("stardew", "星露谷", "#1d1410", "#2b1e16", "#231711",
-                     "#a6723e", "#473123", "#fdf3e1", "#e0c29b", "#aa8963",
-                     "#f59e0b", "#fb7185", "#4ade80", "#fbbf24", "#f87171",
-                     wallpaper="stardew_valley.jpg", card_alpha=208),
+    "wandering": Theme("wandering", "流浪地球", "#060a0f", "#0a111a", "#070d14",
+                       "#27496b", "#162638", "#e6f2ff", "#8ab0cc", "#5b7b96",
+                       "#38bdf8", "#ff6a00", "#22c55e", "#f59e0b", "#ef4444",
+                       wallpaper="wandering_earth.jpg", card_alpha=208, style="ueg"),
+    "stardew": Theme("stardew", "星露谷", "#1d1410", "#f6e0b5", "#edd19e",
+                     "#6b3818", "#c9a573", "#3b1c0a", "#6b4226", "#8c6239",
+                     "#b85610", "#9c3556", "#2f7d32", "#b45309", "#b91c1c",
+                     wallpaper="stardew_valley.jpg", card_alpha=240, style="stardew"),
 }
 
 
@@ -90,59 +91,77 @@ FONT_MONO = '"DejaVu Sans Mono", "Consolas", monospace'
 
 def build_qss(theme):
     t = theme
+    central_bg = "transparent" if t.wallpaper else t.bg
+    if t.style == "ueg":
+        card_rad, sub_rad, btn_rad, pill_rad = 3, 2, 3, 3
+        home_card_qss = "QFrame#Card, QFrame#CardAlt { background: transparent; border: none; }"
+        overlay_card_qss = f"QFrame#DetailOverlay QFrame#Card, QFrame#DetailOverlay QFrame#CardAlt {{ background: {t.card}; border: 2px solid {t.border}; border-radius: 3px; }}"
+        topbar_qss = f"QFrame#TopBar {{ background: {hex_rgba(t.card, 200)}; border: 1px solid {t.border}; border-radius: 3px; }}"
+        btn_extra = "border-width: 2px;"
+    elif t.style == "stardew":
+        card_rad, sub_rad, btn_rad, pill_rad = 6, 6, 6, 8
+        home_card_qss = "QFrame#Card, QFrame#CardAlt { background: transparent; border: none; }"
+        overlay_card_qss = f"QFrame#DetailOverlay QFrame#Card, QFrame#DetailOverlay QFrame#CardAlt {{ background: {t.card}; border: 4px solid {t.border}; border-radius: 6px; }}"
+        topbar_qss = f"QFrame#TopBar {{ background: {hex_rgba(t.card, 240)}; border: 4px solid {t.border}; border-radius: 6px; }}"
+        btn_extra = "border-width: 3px;"
+    else:
+        card_rad, sub_rad, btn_rad, pill_rad = 24, 18, 18, 19
+        card_bg = hex_rgba(t.card, t.card_alpha) if t.wallpaper else t.card
+        home_card_qss = f"QFrame#Card, QFrame#CardAlt {{ background: {card_bg}; border: 2px solid {t.border}; border-radius: 24px; }}"
+        overlay_card_qss = f"QFrame#DetailOverlay QFrame#Card, QFrame#DetailOverlay QFrame#CardAlt {{ background: {t.card}; border: 2px solid {t.border}; border-radius: 24px; }}"
+        topbar_qss = "QFrame#TopBar { background: transparent; border: none; }"
+        btn_extra = ""
+    sub_bg = hex_rgba(t.inner, min(240, t.card_alpha)) if t.wallpaper else t.inner
     tones = "".join(
         f'QLabel[tone="{role}"] {{ color: {getattr(t, role)}; }}\n'
         for role in ("muted", "dim", "sky", "purple", "green", "amber", "red")
     )
     pills = "".join(
         f"QLabel#{name} {{ background: {t.tint(role)}; color: {getattr(t, role)}; "
-        f"border-radius: 19px; padding: 6px 18px; font-size: 26px; font-weight: 600; }}\n"
+        f"border-radius: {pill_rad}px; padding: 6px 18px; font-size: 26px; font-weight: 600; }}\n"
         for name, role in (("PillOnline", "green"), ("PillOffline", "muted"),
                            ("PillCached", "amber"), ("PillReserved", "purple"), ("BadgePill", "sky"))
     )
-    central_bg = "transparent" if t.wallpaper else t.bg
-    card_bg = hex_rgba(t.card, t.card_alpha) if t.wallpaper else t.card
-    sub_bg = hex_rgba(t.inner, min(230, t.card_alpha + 12)) if t.wallpaper else t.inner
     return f"""
 QWidget {{ font-family: {FONT_CN}; font-size: 28px; color: {t.text}; }}
 #CentralWidget {{ background: {central_bg}; border: none; }}
 QFrame#DetailOverlay, QGraphicsView {{ background: {t.bg}; border: none; }}
-QFrame#Card, QFrame#CardAlt {{
-    background: {card_bg}; border: 2px solid {t.border}; border-radius: 24px;
-}}
+{topbar_qss}
+{home_card_qss}
+{overlay_card_qss}
 QFrame#DrawerSection {{
-    background: {t.card}; border: 2px solid {t.border}; border-radius: 24px;
+    background: {t.card}; border: 2px solid {t.border}; border-radius: {card_rad}px;
 }}
 QFrame#SubCard, QFrame#DetailBannerOffline {{
-    background: {sub_bg}; border: 2px solid {t.border}; border-radius: 18px;
+    background: {sub_bg}; border: 2px solid {t.border}; border-radius: {sub_rad}px;
 }}
 QFrame#DetailBannerOffline {{ background: {t.tint("amber", 8)}; }}
 QFrame#Rule {{ background: {t.border}; border: none; }}
 QLabel#Weekday {{
     background: {t.tint("sky")}; color: {t.sky}; font-size: 34px; font-weight: 700;
-    border-radius: 22px; padding: 8px 22px;
+    border-radius: {pill_rad}px; padding: 8px 22px;
 }}
 QLabel#HolidayUrgent {{
     background: {t.tint("amber", 22)}; color: {t.amber}; border: 2.5px solid {t.amber};
-    border-radius: 20px; padding: 6px 24px; font-size: 32px; font-weight: 700;
+    border-radius: {pill_rad}px; padding: 6px 24px; font-size: 32px; font-weight: 700;
 }}
 QLabel#HolidayToday {{
     background: {t.tint("red", 24)}; color: {t.red}; border: 2.5px solid {t.red};
-    border-radius: 20px; padding: 6px 24px; font-size: 32px; font-weight: 700;
+    border-radius: {pill_rad}px; padding: 6px 24px; font-size: 32px; font-weight: 700;
 }}
 QLabel#HolidayNormal {{
     background: {t.tint("sky", 18)}; color: {t.sky}; border: 2.5px solid {t.sky};
-    border-radius: 20px; padding: 6px 24px; font-size: 30px; font-weight: 700;
+    border-radius: {pill_rad}px; padding: 6px 24px; font-size: 30px; font-weight: 700;
 }}
-QLabel#Check {{ border: 3px solid {t.dim}; border-radius: 9px; }}
+QLabel#Check {{ border: 3px solid {t.dim}; border-radius: {max(2, sub_rad // 2)}px; }}
 QLabel#Checked {{ background: {t.tint("green")}; border: 3px solid {t.green};
-                  border-radius: 9px; color: {t.green}; font-weight: 700; }}
+                  border-radius: {max(2, sub_rad // 2)}px; color: {t.green}; font-weight: 700; }}
 {tones}
 {pills}
 QPushButton, QAbstractButton, QSlider {{ outline: none; }}
 QPushButton {{
-    background: {t.card}; border: 2px solid {t.border}; border-radius: 18px;
-    padding: 0 24px; min-height: 72px; font-size: 28px; font-weight: 600;
+    background: {t.card}; border: 2px solid {t.border}; border-radius: {btn_rad}px;
+    padding: 0 24px; min-height: 72px; font-size: 28px; font-weight: 600; {btn_extra}
 }}
 QPushButton#GearBtn {{ padding: 0; font-size: 38px; }}
 QPushButton#CityBtn, QPushButton#TabBtn, QPushButton#SleepBtn, QPushButton#Swatch {{

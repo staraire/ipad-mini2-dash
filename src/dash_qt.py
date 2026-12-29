@@ -87,6 +87,7 @@ from dash_modules.widgets import (
     BatteryWidget,
     ClickableCard,
     MiniBarChartWidget,
+    MossLensWidget,
     QuotaBarWidget,
     RingGauge,
     SparklineWidget,
@@ -695,6 +696,17 @@ class DashboardWindow(QWidget):
                 widget.apply_theme(theme)
         self.theme_btn.setText(theme.title)
         self.theme_btn.setIcon(swatch_icon(theme))
+        if hasattr(self, "badge_lbl"):
+            style = getattr(theme, "style", "bento")
+            if style == "ueg":
+                self.badge_lbl.setText("UEG // 550W")
+                self.moss_lens.show()
+            elif style == "stardew":
+                self.badge_lbl.setText("STARDEW // 牧场")
+                self.moss_lens.hide()
+            else:
+                self.badge_lbl.setText("DASHBOARD")
+                self.moss_lens.hide()
         if hasattr(self, "calendar_overlay"):
             self.calendar_overlay.apply_theme(theme)
         if qta:
@@ -718,11 +730,16 @@ class DashboardWindow(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(28, 28, 28, 28)
         root.setSpacing(20)
-        top = QHBoxLayout()
-        top.setSpacing(20)
-        badge = QLabel("DASHBOARD")
-        badge.setObjectName("BadgePill")
-        top.addWidget(badge, 0, Qt.AlignmentFlag.AlignVCenter)
+        top_bar = QFrame()
+        top_bar.setObjectName("TopBar")
+        top = QHBoxLayout(top_bar)
+        top.setContentsMargins(16, 10, 16, 10)
+        top.setSpacing(18)
+        self.moss_lens = MossLensWidget()
+        top.addWidget(self.moss_lens, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.badge_lbl = QLabel("DASHBOARD")
+        self.badge_lbl.setObjectName("BadgePill")
+        top.addWidget(self.badge_lbl, 0, Qt.AlignmentFlag.AlignVCenter)
         self.ip_label = make_label(self.ip_str, 28, "muted", mono=True)
         top.addWidget(self.ip_label, 1)
         self.bat_widget = BatteryWidget()
@@ -739,7 +756,7 @@ class DashboardWindow(QWidget):
         self.gear_btn.setFixedSize(76, 76)
         self.gear_btn.clicked.connect(self.open_drawer)
         top.addWidget(self.gear_btn)
-        root.addLayout(top)
+        root.addWidget(top_bar)
 
         # Span widths include internal gutters. Fix them so long data can't move a column.
         for cards, height in (
@@ -754,7 +771,7 @@ class DashboardWindow(QWidget):
             root.addLayout(row)
 
     def _clock_card(self):
-        card = ClickableCard()
+        card = ClickableCard(code="UEG-01 // CLK")
         card.clicked.connect(lambda: self.open_overlay("calendar"))
         layout = card_layout(card)
         date_row = QHBoxLayout()
@@ -802,7 +819,7 @@ class DashboardWindow(QWidget):
         return card
 
     def _weather_card(self):
-        card = ClickableCard()
+        card = ClickableCard(code="MET-02 // ENV")
         card.clicked.connect(lambda: self.open_overlay("weather"))
         layout = card_layout(card)
         header = QHBoxLayout()
@@ -857,7 +874,7 @@ class DashboardWindow(QWidget):
         return card
 
     def _ai_card(self):
-        card = ClickableCard()
+        card = ClickableCard(code="550W-03 // AI")
         card.clicked.connect(lambda: self.open_overlay("ai"))
         layout = card_layout(card)
         header = QHBoxLayout()
@@ -900,7 +917,7 @@ class DashboardWindow(QWidget):
         return card
 
     def _todo_card(self):
-        card = ClickableCard()
+        card = ClickableCard(code="OPS-04 // TODO")
         card.clicked.connect(lambda: self.open_overlay("todo"))
         layout = card_layout(card)
         header = QHBoxLayout()
@@ -939,7 +956,7 @@ class DashboardWindow(QWidget):
         return card
 
     def _device_card(self):
-        card = ClickableCard()
+        card = ClickableCard(code="SYS-05 // HW")
         card.clicked.connect(lambda: self.open_overlay("device"))
         layout = card_layout(card)
         header = QHBoxLayout()

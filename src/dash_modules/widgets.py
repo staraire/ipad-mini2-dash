@@ -25,15 +25,94 @@ def pixel_font(size, bold=False, mono=False):
     return font
 
 
-class ClickableCard(QFrame):
-    """Touch-friendly QFrame that emits clicked() only on clean taps (drag < 24 px)."""
+class ClickableCard(Themed, QFrame):
+    """Touch-friendly QFrame with custom UEG HUD / Stardew wood-parchment chrome."""
 
     clicked = pyqtSignal()
 
-    def __init__(self, object_name: str = "Card", parent=None):
+    def __init__(self, object_name: str = "Card", parent=None, *, code: str = ""):
         super().__init__(parent)
         self.setObjectName(object_name)
         self._press_pos = None
+        self._code = code
+
+    def paintEvent(self, event):
+        style = getattr(self.theme, "style", "bento")
+        if style == "bento":
+            super().paintEvent(event)
+            return
+
+        p = QPainter(self)
+        w, h = float(self.width()), float(self.height())
+        if style == "ueg":
+            # UEG / 550W industrial HUD frame: sharp 2px corners, targeting reticles, module code
+            bg = QColor(self.theme.card)
+            bg.setAlpha(self.theme.card_alpha)
+            p.setBrush(bg)
+            p.setPen(QPen(QColor(self.theme.border), 1.5))
+            p.drawRect(QRectF(1, 1, w - 2, h - 2))
+
+            # Top-left engineering accent bar
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(self.theme.purple if self.objectName() == "CardAlt" else self.theme.sky))
+            p.drawRect(QRectF(1, 1, 72, 4))
+
+            # Corner L-shaped targeting reticles
+            arm = 18.0
+            ret = QColor(self.theme.sky)
+            p.setPen(QPen(ret, 3.0))
+            # top-left
+            p.drawLine(QPointF(1.5, 1.5), QPointF(1.5 + arm, 1.5))
+            p.drawLine(QPointF(1.5, 1.5), QPointF(1.5, 1.5 + arm))
+            # top-right
+            p.drawLine(QPointF(w - 1.5, 1.5), QPointF(w - 1.5 - arm, 1.5))
+            p.drawLine(QPointF(w - 1.5, 1.5), QPointF(w - 1.5, 1.5 + arm))
+            # bottom-left
+            p.drawLine(QPointF(1.5, h - 1.5), QPointF(1.5 + arm, h - 1.5))
+            p.drawLine(QPointF(1.5, h - 1.5), QPointF(1.5, h - 1.5 - arm))
+            # bottom-right
+            p.drawLine(QPointF(w - 1.5, h - 1.5), QPointF(w - 1.5 - arm, h - 1.5))
+            p.drawLine(QPointF(w - 1.5, h - 1.5), QPointF(w - 1.5, h - 1.5 - arm))
+
+            if self._code:
+                p.setPen(QColor(self.theme.dim))
+                p.setFont(pixel_font(16, True, True))
+                p.drawText(QRectF(w - 220, 8, 198, 22), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, self._code)
+            p.end()
+            return
+
+        if style == "stardew":
+            # Authentic 3-layer Stardew Valley pixel wood frame + warm parchment
+            # 1. Outer dark espresso outline
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("#3c1c08"))
+            p.drawRoundedRect(QRectF(0, 0, w, h), 8, 8)
+            # 2. Carved warm chestnut wood frame
+            p.setBrush(QColor("#b66828"))
+            p.drawRoundedRect(QRectF(3, 3, w - 6, h - 6), 5, 5)
+            # Top & left light wood bevel highlight
+            p.setBrush(QColor("#e5a250"))
+            p.drawRect(QRectF(5, 3, w - 10, 3))
+            p.drawRect(QRectF(3, 5, 3, h - 10))
+            # Bottom & right shadow bevel
+            p.setBrush(QColor("#7d4016"))
+            p.drawRect(QRectF(5, h - 6, w - 10, 3))
+            p.drawRect(QRectF(w - 6, 5, 3, h - 10))
+            # 3. Inner dark border enclosing aged parchment
+            p.setBrush(QColor("#4d260c"))
+            p.drawRect(QRectF(10, 10, w - 20, h - 20))
+            parch = QColor(self.theme.card)
+            parch.setAlpha(self.theme.card_alpha)
+            p.setBrush(parch)
+            p.drawRect(QRectF(13, 13, w - 26, h - 26))
+            # 4. Corner pixel rivets
+            for rx, ry in ((14, 14), (w - 22, 14), (14, h - 22), (w - 22, h - 22)):
+                p.setBrush(QColor("#4d260c"))
+                p.drawRect(QRectF(rx, ry, 8, 8))
+                p.setBrush(QColor("#e5a250"))
+                p.drawRect(QRectF(rx + 2, ry + 2, 3, 3))
+            p.end()
+            return
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -51,6 +130,36 @@ class ClickableCard(QFrame):
                 return
         self._press_pos = None
         super().mouseReleaseEvent(event)
+
+
+class MossLensWidget(Themed, QWidget):
+    """Iconic 550W / MOSS red-blue optical camera lens indicator (visible in UEG theme)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(46, 46)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        cx, cy = self.width() / 2.0, self.height() / 2.0
+        # Outer metallic housing
+        p.setPen(QPen(QColor("#5b7b96"), 2.0))
+        p.setBrush(QColor("#0d1520"))
+        p.drawEllipse(QRectF(3, 3, self.width() - 6, self.height() - 6))
+        # Inner red glow halo
+        halo = QColor("#ef4444")
+        halo.setAlpha(90)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(halo)
+        p.drawEllipse(QRectF(cx - 12, cy - 12, 24, 24))
+        # Bright crimson lens core
+        p.setBrush(QColor("#ef4444"))
+        p.drawEllipse(QRectF(cx - 6.5, cy - 6.5, 13, 13))
+        # Specular cyan glint
+        p.setBrush(QColor("#38bdf8"))
+        p.drawEllipse(QRectF(cx - 9, cy - 9, 4.5, 4.5))
+        p.end()
 
 
 class BatteryWidget(Themed, QWidget):
@@ -261,9 +370,10 @@ class StackedBarWidget(Themed, QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w = float(self.width())
         h = float(self.height())
-        rad = h / 2.0
+        style = getattr(self.theme, "style", "bento")
+        rad = 2.0 if style == "ueg" else (3.0 if style == "stardew" else h / 2.0)
 
-        p.setPen(Qt.PenStyle.NoPen)
+        p.setPen(QPen(QColor("#4d260c"), 2.0) if style == "stardew" else Qt.PenStyle.NoPen)
         p.setBrush(QColor(self.theme.track))
         p.drawRoundedRect(QRectF(0, 0, w, h), rad, rad)
 
@@ -283,6 +393,12 @@ class StackedBarWidget(Themed, QWidget):
             p.setBrush(QColor(getattr(self.theme, col)))
             p.drawRect(QRectF(x, 0, seg_w + 0.5, h))
             x += seg_w
+        if style == "ueg":
+            p.setClipping(False)
+            p.setPen(QPen(QColor(self.theme.card), 1.5))
+            for i in range(1, 10):
+                tx = w * i / 10.0
+                p.drawLine(QPointF(tx, 0), QPointF(tx, h))
 
 
 class QuotaBarWidget(Themed, QWidget):
@@ -310,9 +426,10 @@ class QuotaBarWidget(Themed, QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w = float(self.width())
         h = float(self.height())
-        rad = h / 2.0
+        style = getattr(self.theme, "style", "bento")
+        rad = 2.0 if style == "ueg" else (3.0 if style == "stardew" else h / 2.0)
 
-        p.setPen(Qt.PenStyle.NoPen)
+        p.setPen(QPen(QColor("#4d260c"), 2.0) if style == "stardew" else Qt.PenStyle.NoPen)
         p.setBrush(QColor(self.theme.track))
         p.drawRoundedRect(QRectF(0, 0, w, h), rad, rad)
 
@@ -320,8 +437,22 @@ class QuotaBarWidget(Themed, QWidget):
             return
         fill_w = w * self.pct / 100.0
         if fill_w > 0:
-            p.setBrush(QColor(getattr(self.theme, self.role or quota_role(self.pct))))
-            p.drawRoundedRect(QRectF(0, 0, min(w, fill_w), h), rad, rad)
+            fill_c = QColor(getattr(self.theme, self.role or quota_role(self.pct)))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(fill_c)
+            pad = 2.0 if style == "stardew" else 0.0
+            p.drawRoundedRect(QRectF(pad, pad, max(0.0, min(w - pad * 2, fill_w - pad)), h - pad * 2), max(1.0, rad - 1), max(1.0, rad - 1))
+            if style == "stardew":
+                hi = QColor(255, 255, 255, 85)
+                p.setBrush(hi)
+                p.drawRect(QRectF(pad + 1, pad + 1, max(0.0, min(w - pad * 2 - 2, fill_w - pad - 2)), 3))
+            elif style == "ueg":
+                p.setPen(QPen(QColor(self.theme.card), 2.0))
+                step = w / 8.0
+                x = step
+                while x < w - 4:
+                    p.drawLine(QPointF(x, 0), QPointF(x, h))
+                    x += step
 
 
 class MiniBarChartWidget(Themed, QWidget):
