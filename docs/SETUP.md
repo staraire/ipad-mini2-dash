@@ -208,3 +208,57 @@ doas rc-service ipad-dash restart
     "HTTPS_PROXY=http://127.0.0.1:17897 HTTP_PROXY=http://127.0.0.1:17897 ~/orchard-offline/orchard install ..."
   ```
 - **实时围观日志**：在 Ubuntu 桌面终端执行 `tail -f ~/orchard-offline/install.log` 即可 0 延迟看进度。
+
+---
+
+## 8. SSH 登录限制、多设备连接与免重刷开启密码登录
+
+### 8.1 首次刷机（Orchard）SSH 注意事项
+- Orchard 默认预装的 `/usr/sbin/dropbear` 是**裁剪版静态二进制**，编译时移除了密码认证功能（`dropbear -h` 中没有 `-s` / `-g` 参数）。即使修改 `/etc/init.d/orchard-ssh` 去掉 `-s`，服务端依然只会返回 `Authentications that can continue: publickey`。
+- 首次刷机后，安装器会把**刷机机**的公钥写入 `/home/tablet/.ssh/authorized_keys`；因此务必及时做好以下之一：
+  1. **备份刷机机私钥**（例如 `~/.ssh/id_ed25519` 或 `id_rsa`）；
+  2. **提前追加备用机公钥**到 `/home/tablet/.ssh/authorized_keys`；
+  3. **在受信任局域网内按 8.3 节替换为 Alpine 官方 `dropbear`** 以启用密码登录。
+
+### 8.2 不替换 Dropbear 时的多设备连接与应急方案
+- **第一台设备（有私钥）还在时**：
+  - *方法 A（推荐）*：在备用机生成密钥并查看公钥：
+    ```powershell
+    if (!(Test-Path "$HOME\.ssh\id_ed25519.pub")) { ssh-keygen -t ed25519 -N "" -f "$HOME\.ssh\id_ed25519" }
+    Get-Content "$HOME\.ssh\id_ed25519.pub"
+    ```
+    将输出的 `ssh-ed25519 AAAA...` 一行追加到 iPad 的 `/home/tablet/.ssh/authorized_keys`，之后备用机即可免密 `ssh tablet@<IPAD_IP>`。
+  - *方法 B*：直接把原设备的私钥拷贝到备用机 `~/.ssh/` 目录中（注意保持目录/文件权限仅当前用户可读）。
+- **如果第一台设备/私钥彻底丢失且未开启密码登录**：
+  - 无法仅凭局域网和密码连入 SSH；
+  - 只能通过 USB 数据线进入 **DFU / Orchard 恢复环境**，挂载 Alpine rootfs 分区后手工将新公钥写入 `/home/tablet/.ssh/authorized_keys`（不需要抹除系统数据）。
+
+### 8.3 免重刷开启密码登录（替换 Alpine 官方 Dropbear）
+无需重刷机、无需进 DFU，直接把 Orchard 裁剪版替换为 Alpine 官方 `dropbear` 包即可（仅建议在受信任局域网使用）：
+
+```sh
+# 1. 先验证源可用，并备份原版 Dropbear
+doas /sbin/apk fetch --simulate dropbear
+doas mv /usr/sbin/dropbear /usr/sbin/dropbear.orchard.bak
+
+# 2. 安装官方 dropbear（若失败立即执行 mv 还原备份）
+doas /sbin/apk add dropbear
+
+# 3. 确认 -s / -g 参数已存在
+/usr/sbin/dropbear -h 2>&1 | grep -E '^\s*-[sg]'
+
+# 4. 去掉 /etc/init.d/orchard-ssh 中的 -s，保留 -g（禁止 root 密码登录，允许 tablet 密码+公钥登录）
+doas sed -i 's/ -s / /' /etc/init.d/orchard-ssh
+grep 'command_args' /etc/init.d/orchard-ssh
+# 预期：command_args="-F -E -R -g -W 4194304 -P /run/dropbear.pid"
+
+# 5. 重启 orchard-ssh（不要额外启用 dropbear 服务，避免 22 端口冲突）
+doas rc-service orchard-ssh restart
+```
+
+验证服务端同时支持公钥与密码认证：
+
+```powershell
+ssh -v -o NumberOfPasswordPrompts=0 -o PubkeyAuthentication=no tablet@<IPAD_IP> true 2>&1 | Select-String "Authentications that can continue"
+# 预期输出：debug1: Authentications that can continue: publickey,password
+```
