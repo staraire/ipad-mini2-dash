@@ -63,10 +63,10 @@ THEMES = {
                        "#27496b", "#162638", "#e6f2ff", "#8ab0cc", "#5b7b96",
                        "#38bdf8", "#ff6a00", "#22c55e", "#f59e0b", "#ef4444",
                        wallpaper="wandering_earth.jpg", card_alpha=208, style="ueg"),
-    "stardew": Theme("stardew", "星露谷", "#1f1722", "#fae7bf", "#f4d191",
-                     "#c8742b", "#e6c68e", "#3a1d0b", "#6e4523", "#8c5f36",
+    "stardew": Theme("stardew", "星露谷", "#1f1722", "#f8d88e", "#ecc16e",
+                     "#c8742b", "#e0b56a", "#3a1d0b", "#6e4523", "#8c5f36",
                      "#c95b22", "#c95b22", "#2e7d32", "#d98628", "#c94a38",
-                     wallpaper="stardew_valley.jpg", card_alpha=250, style="stardew"),
+                     wallpaper="stardew_valley.jpg", card_alpha=252, style="stardew"),
 }
 
 

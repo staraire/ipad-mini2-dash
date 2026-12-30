@@ -305,16 +305,16 @@ QFrame#TopBar QPushButton {
     border-bottom: 2.5px solid #4a220c; border-right: 2.5px solid #4a220c;
 }
 QFrame#TopBar QPushButton:pressed { background: #75401a; }
-QFrame#Rule { background: #dfc08a; border: none; }
+QFrame#Rule { background: #d4a656; border: none; }
 QLabel#PillOnline { background: #2e7d32; color: #fff8e7; border: 1.5px solid #1b4d1e; border-radius: 8px; padding: 6px 18px; font-size: 25px; font-weight: 700; }
-QLabel#PillReserved { background: #ebd09a; color: #3a1d0b; border: 2px solid #9c5924; border-radius: 8px; padding: 6px 16px; font-size: 25px; font-weight: 700; }
+QLabel#PillReserved { background: #e8bf72; color: #3a1d0b; border: 2px solid #9c5924; border-radius: 8px; padding: 6px 16px; font-size: 25px; font-weight: 700; }
 QLabel#BadgePill { background: #c95b22; color: #fff8e7; border: 1.5px solid #7c330d; border-radius: 8px; padding: 6px 16px; font-size: 25px; font-weight: 700; }
 QLabel#Weekday { background: #e5a24c; color: #3a1d0b; border: 2px solid #6b3714; border-radius: 8px; padding: 6px 20px; font-size: 32px; font-weight: 700; }
 QLabel#HolidayUrgent, QLabel#HolidayToday, QLabel#HolidayNormal { background: transparent; border: none; color: #3a1d0b; padding: 8px 34px; font-size: 30px; font-weight: 700; }
-QFrame#SubCard { background: #f4d191; border-top: 3px solid #e6a856; border-left: 3px solid #e6a856; border-bottom: 3px solid #8a4718; border-right: 3px solid #8a4718; border-radius: 10px; }
+QFrame#SubCard { background: #ecc16e; border-top: 3px solid #e6a856; border-left: 3px solid #e6a856; border-bottom: 3px solid #8a4718; border-right: 3px solid #8a4718; border-radius: 10px; }
 QFrame#Drawer { background: #3a2212; border-left: 3px solid #9c5924; }
 QFrame#Drawer QLabel { color: #f7dca8; }
-QFrame#DrawerSection { background: #fae7bf; border: 3px solid #c8742b; border-radius: 10px; }
+QFrame#DrawerSection { background: #f8d88e; border: 3px solid #c8742b; border-radius: 10px; }
 QFrame#DrawerSection QLabel { color: #3a1d0b; }
 """
         return {
@@ -378,11 +378,11 @@ QFrame#DrawerSection QLabel { color: #3a1d0b; }
         p.setPen(QPen(QColor("#7a3b12"), 2.0))
         p.drawLine(QPointF(10, h - 3.5), QPointF(w - 10, h - 3.5))
         p.drawLine(QPointF(w - 3.5, 10), QPointF(w - 3.5, h - 10))
-        # 3. Inner bright buttery-cream parchment gradient
+        # 3. Inner bright golden-yellow parchment gradient
         inner = QRectF(7.5, 7.5, w - 15.0, h - 15.0)
         grad = QLinearGradient(0, 8, 0, h - 8)
-        grad.setColorAt(0.0, QColor(252, 236, 201, 250))
-        grad.setColorAt(1.0, QColor(248, 222, 170, 250))
+        grad.setColorAt(0.0, QColor(252, 228, 162, 252))
+        grad.setColorAt(1.0, QColor(244, 206, 128, 252))
         p.setBrush(grad)
         p.setPen(QPen(QColor("#6e3714"), 1.5))
         p.drawRoundedRect(inner, 6, 6)
@@ -394,17 +394,17 @@ QFrame#DrawerSection QLabel { color: #3a1d0b; }
             p.setClipPath(clip)
             if header_band:
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor(244, 213, 153, 242))
+                p.setBrush(QColor(238, 194, 110, 245))
                 p.drawRect(QRectF(8.5, 8.5, w - 17.0, 66.0))
-                p.setPen(QPen(QColor("#d7ab6c"), 1.5))
+                p.setPen(QPen(QColor("#c99242"), 1.5))
                 p.drawLine(QPointF(8.5, 74.5), QPointF(w - 8.5, 74.5))
             if footer_band > 0:
                 fb_h = float(footer_band)
                 fy = h - 8.5 - fb_h
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor(244, 214, 156, 235))
+                p.setBrush(QColor(238, 196, 114, 240))
                 p.drawRect(QRectF(8.5, fy, w - 17.0, fb_h))
-                p.setPen(QPen(QColor("#d7ab6c"), 1.5))
+                p.setPen(QPen(QColor("#c99242"), 1.5))
                 p.drawLine(QPointF(8.5, fy), QPointF(w - 8.5, fy))
             p.restore()
         # 5. Tiny crisp 4x4 corner rivets
@@ -420,13 +420,13 @@ QFrame#DrawerSection QLabel { color: #3a1d0b; }
 
         p.setRenderHint(p.RenderHint.Antialiasing, True)
         w, h = float(widget.width()), float(widget.height())
-        p.setBrush(QColor("#f5d89e"))
+        p.setBrush(QColor("#f2cb7c"))
         p.setPen(QPen(QColor("#7a4018"), 2.0))
         p.drawRoundedRect(QRectF(14, 3, w - 28, h - 6), 4, 4)
         p.setPen(QPen(QColor("#fce9be"), 1.5))
         p.drawLine(QPointF(16, 5.5), QPointF(w - 16, 5.5))
         for cx, crease_x in ((3.0, 10.5), (w - 16.0, w - 11.5)):
-            p.setBrush(QColor("#e2b66c"))
+            p.setBrush(QColor("#dca44c"))
             p.setPen(QPen(QColor("#7a4018"), 2.0))
             p.drawRoundedRect(QRectF(cx, 1.0, 13.0, h - 2.0), 5, 5)
             p.setPen(QPen(QColor("#b8843c"), 1.5))
@@ -545,7 +545,7 @@ QFrame#DrawerSection QLabel { color: #3a1d0b; }
         from PyQt6.QtGui import QColor
 
         if in_month and not (is_today or is_selected):
-            return 8.0, QColor("#f1cf8e"), QColor("#9c5924"), 2.0
+            return 8.0, QColor("#ecc16e"), QColor("#9c5924"), 2.0
         if not in_month:
             bg = QColor("#e8d3aa")
             bg.setAlpha(180)
