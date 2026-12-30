@@ -526,6 +526,12 @@ class Backend:
                             "tokens": fmt_tokens(tl.get("total_tokens")),
                             "reqs": int(tl.get("requests") or 0),
                         })
+                daily_out = []
+                for di in (wobj.get("daily") or [])[:14]:
+                    if isinstance(di, dict):
+                        lbl = str(di.get("label") or di.get("date") or di.get("day") or "")[-5:]
+                        tok_k = int(round(float(di.get("total_tokens") or di.get("tokens") or 0) / 1000.0))
+                        daily_out.append({"label": lbl, "tokens_k": max(0, tok_k)})
                 windows_out[wk] = {
                     "total_tokens": fmt_tokens(wobj.get("total_tokens")),
                     "requests": int(wobj.get("requests") or 0),
@@ -538,6 +544,11 @@ class Backend:
                     "out_n": int(wobj.get("output") or 0),
                     "cr_n": int(wobj.get("cache_read") or 0),
                     "cw_n": int(wobj.get("cache_write") or 0),
+                    "inp_k": int(round(float(wobj.get("input") or 0) / 1000.0)),
+                    "out_k": int(round(float(wobj.get("output") or 0) / 1000.0)),
+                    "cr_k": int(round(float(wobj.get("cache_read") or 0) / 1000.0)),
+                    "cw_k": int(round(float(wobj.get("cache_write") or 0) / 1000.0)),
+                    "daily": daily_out,
                     "tools": tools_out,
                 }
             ai_upd = ""
@@ -579,7 +590,7 @@ class Backend:
                     "date": f"{now.year}年{now.month}月{now.day}日",
                     "weekday": WEEKDAYS_CN[now.weekday()],
                     "lunar": lunar_full_text(d),
-                    "holiday": hol_text, "hol_urgent": days_away <= 7,
+                    "holiday": hol_text, "hol_name": hol_name, "hol_days": int(days_away), "hol_urgent": days_away <= 7,
                     "tz_label": f"{'北京时间' if tz_off == 8 else '本地时间'} · UTC{tz_off:+d}",
                     "sunrise": wx.get("sunrise", "--:--"), "sunset": wx.get("sunset", "--:--"),
                 },

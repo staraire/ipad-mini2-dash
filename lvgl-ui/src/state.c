@@ -53,6 +53,14 @@ static int json_int(const char *obj, const char *end, const char *key, int fb, i
     return (int)v;
 }
 
+static int64_t json_i64(const char *obj, const char *end, const char *key, int64_t fb) {
+    const char *p = find_key(obj, end, key);
+    if (!p || strncmp(p, "null", 4) == 0) return fb;
+    char *e = NULL;
+    long long v = strtoll(p, &e, 10);
+    return (e == p) ? fb : (int64_t)v;
+}
+
 static float json_float(const char *obj, const char *end, const char *key, float fb) {
     const char *p = find_key(obj, end, key);
     if (!p || strncmp(p, "null", 4) == 0) return fb;
@@ -97,10 +105,26 @@ static void parse_ai_win(const char *obj, const char *end, const char *key, dash
     json_str(s, se, "output", w->output, sizeof(w->output));
     json_str(s, se, "cache_read", w->cache_read, sizeof(w->cache_read));
     json_str(s, se, "cache_write", w->cache_write, sizeof(w->cache_write));
-    w->inp_n = json_int(s, se, "inp_n", 0, NULL);
-    w->out_n = json_int(s, se, "out_n", 0, NULL);
-    w->cr_n = json_int(s, se, "cr_n", 0, NULL);
-    w->cw_n = json_int(s, se, "cw_n", 0, NULL);
+    w->inp_n = json_i64(s, se, "inp_n", 0);
+    w->out_n = json_i64(s, se, "out_n", 0);
+    w->cr_n = json_i64(s, se, "cr_n", 0);
+    w->cw_n = json_i64(s, se, "cw_n", 0);
+    const char *da = find_key(s, se, "daily");
+    const char *de = da ? match_brace(da, '[', ']') : NULL;
+    if (da && de) {
+        const char *cur = da + 1;
+        int n = 0;
+        while (n < DASH_MAX_DAILY && cur < de) {
+            while (cur < de && *cur != '{') cur++;
+            const char *oe = match_brace(cur, '{', '}');
+            if (!oe || oe > de) break;
+            json_str(cur, oe, "label", w->daily[n].label, sizeof(w->daily[n].label));
+            w->daily[n].tokens_k = json_int(cur, oe, "tokens_k", 0, NULL);
+            n++;
+            cur = oe;
+        }
+        w->daily_cnt = n;
+    }
     const char *ta = find_key(s, se, "tools");
     const char *te = ta ? match_brace(ta, '[', ']') : NULL;
     if (ta && te) {
@@ -203,6 +227,8 @@ int dash_state_load(dash_state_t *st, double *last_mtime) {
         json_str(s, se, "weekday", st->weekday, sizeof(st->weekday));
         json_str(s, se, "lunar", st->lunar, sizeof(st->lunar));
         json_str(s, se, "holiday", st->holiday, sizeof(st->holiday));
+        json_str(s, se, "hol_name", st->hol_name, sizeof(st->hol_name));
+        st->hol_days = json_int(s, se, "hol_days", 0, NULL);
         st->hol_urgent = json_int(s, se, "hol_urgent", 0, NULL);
         json_str(s, se, "tz_label", st->tz_label, sizeof(st->tz_label));
         json_str(s, se, "sunrise", st->sunrise, sizeof(st->sunrise));

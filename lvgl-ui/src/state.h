@@ -7,6 +7,7 @@
 #define DASH_MAX_TODOS 24
 #define DASH_MAX_SUBTASKS 12
 #define DASH_MAX_TOOLS 5
+#define DASH_MAX_DAILY 14
 #define DASH_MAX_THEMES 12
 #define DASH_MAX_CITIES 6
 #define DASH_CAL_CELLS 42
@@ -40,6 +41,11 @@ typedef struct {
 } dash_tool_t;
 
 typedef struct {
+    char label[12];
+    int tokens_k;
+} dash_daily_t;
+
+typedef struct {
     char total_tokens[20];
     int requests;
     char cost[20];
@@ -47,7 +53,9 @@ typedef struct {
     char output[16];
     char cache_read[16];
     char cache_write[16];
-    int inp_n, out_n, cr_n, cw_n;
+    int64_t inp_n, out_n, cr_n, cw_n;
+    dash_daily_t daily[DASH_MAX_DAILY];
+    int daily_cnt;
     dash_tool_t tools[DASH_MAX_TOOLS];
     int tool_cnt;
 } dash_ai_win_t;
@@ -120,6 +128,8 @@ typedef struct {
     char weekday[24];
     char lunar[48];
     char holiday[64];
+    char hol_name[32];
+    int hol_days;
     int hol_urgent;
     char tz_label[48];
     char sunrise[16];
