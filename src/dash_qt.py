@@ -748,7 +748,14 @@ class DashboardWindow(QWidget):
 
     # Each span includes its internal gutters, just like a 12-column grid.
     def _build_ui(self):
-        root = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        self.home_page = QWidget(self)
+        self.home_page.setObjectName("HomePage")
+        self.home_page.setStyleSheet("QWidget#HomePage { background: transparent; border: none; }")
+        outer.addWidget(self.home_page)
+        root = QVBoxLayout(self.home_page)
         root.setContentsMargins(28, 28, 28, 28)
         root.setSpacing(20)
         top_bar = StyledTopBar("TopBar")
@@ -1010,6 +1017,8 @@ class DashboardWindow(QWidget):
     def _make_overlay_shell(self, title: str, accent_color: str):
         ov = QFrame(self)
         ov.setObjectName("DetailOverlay")
+        ov.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        ov.setAutoFillBackground(True)
         ov.hide()
         lay = QVBoxLayout(ov)
         lay.setContentsMargins(28, 28, 28, 28)
@@ -1389,7 +1398,8 @@ class DashboardWindow(QWidget):
         ov = self._overlay_map().get(name)
         if not ov:
             return
-        self.close_overlay()
+        self.close_overlay(show_home=False)
+        self.home_page.hide()
         self.active_overlay = name
         ov.setGeometry(0, 0, self.width(), self.height())
         ov.show()
@@ -1405,10 +1415,13 @@ class DashboardWindow(QWidget):
         elif name == "calendar":
             self._cal_go_today()
 
-    def close_overlay(self):
+    def close_overlay(self, show_home: bool = True):
         for ov in self._overlay_map().values():
             ov.hide()
         self.active_overlay = None
+        if show_home and hasattr(self, "home_page"):
+            self.home_page.show()
+            self.update()
 
     # ------------------------------------------------------------------
     # Settings Drawer

@@ -216,6 +216,8 @@ class CalendarOverlay(QFrame):
     def __init__(self, theme, tz_getter, todos_getter, parent=None):
         super().__init__(parent)
         self.setObjectName("DetailOverlay")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setAutoFillBackground(True)
         self.theme = theme
         self.tz_getter = tz_getter
         self.todos_getter = todos_getter
