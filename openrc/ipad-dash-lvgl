@@ -1,0 +1,16 @@
+#!/sbin/openrc-run
+name="ipad-dash-lvgl"
+description="iPad mini 2 Performance Dashboard (Python backend + LVGL 9.6.0 1024x768 DRM VSync)"
+command="/bin/sh"
+command_args="-c '/usr/bin/python3 /opt/ipad-dash/dash_backend.py >/var/log/ipad-dash-backend.log 2>&1 & BACK_PID=\$!; /opt/ipad-dash/ipad-dash-lvgl >/var/log/ipad-dash-lvgl.log 2>&1; kill \$BACK_PID 2>/dev/null || true'"
+command_background="yes"
+pidfile="/run/ipad-dash-lvgl.pid"
+
+depend() {
+    need localmount
+    after orchard-a7-wifi iwd
+}
+
+start_pre() {
+    printf '\033[?25l\033[9;0]' > /dev/tty1 2>/dev/null || true
+}
