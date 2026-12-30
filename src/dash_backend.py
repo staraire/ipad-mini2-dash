@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Pure-Python shared dashboard backend daemon (ZERO PyQt6 imports).
 
-Serves the existing HTTP API on port 17832 (compatible with Windows Host Agent),
-fetches Open-Meteo weather, monitors battery/CPU/RAM/disk/backlight, listens on
-/tmp/ipad-dash-cmd.sock for UI actions, and atomically writes /tmp/ipad-dash-state.json
-for lightweight frontends such as lvgl-ui.
+Serves the HTTP API on port 17832 (compatible with Windows Host Agent),
+fetches Open-Meteo weather (5-day), monitors battery/CPU/RAM/disk/backlight,
+listens on /tmp/ipad-dash-cmd.sock for UI actions, and atomically writes
+/tmp/ipad-dash-state.json for the LVGL 9.6.0 frontend.
 """
 from __future__ import annotations
 
+import calendar
 import json
 import os
 import signal
@@ -17,15 +18,15 @@ import threading
 import time
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
-from dash_modules.holidays import lunar_full_text, next_major_countdown
-from dash_modules.theme import THEMES, fmt_tokens, get_theme, quota_role
+from dash_modules.holidays import day_holiday_info, lunar_full_text, next_major_countdown, upcoming_holidays
+from dash_modules.theme import THEMES, fmt_cost, fmt_reset_ts, fmt_tokens, get_theme
 
 BASE_DIR = "/opt/ipad-dash"
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
@@ -41,14 +42,22 @@ BL_DIR = "/sys/class/backlight/backlight"
 
 WEEKDAYS_CN = ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"]
 DEFAULT_POOL_SLOTS = ("Gemini", "Claude & GPT", "Codex")
-WMO_DESC = {
-    0: "晴", 1: "晴间多云", 2: "多云", 3: "阴天",
-    45: "雾", 48: "冻雾",
-    51: "毛毛雨", 53: "小雨", 55: "中雨",
-    61: "小雨", 63: "中雨", 65: "大雨",
-    71: "小雪", 73: "中雪", 75: "大雪",
-    80: "阵雨", 81: "强阵雨", 82: "暴雨",
-    95: "雷阵雨", 96: "雷阵雨冰雹", 99: "强雷暴",
+PRESET_CITIES = (
+    ("南通", 32.0147, 120.8943),
+    ("上海", 31.2304, 121.4737),
+    ("北京", 39.9042, 116.4074),
+    ("深圳", 22.5431, 114.0579),
+    ("杭州", 30.2741, 120.1551),
+    ("成都", 30.5728, 104.0668),
+)
+WMO_INFO = {
+    0: ("晴", "sun"), 1: ("晴间多云", "cloud-sun"), 2: ("多云", "cloud-sun"), 3: ("阴天", "cloud"),
+    45: ("雾", "fog"), 48: ("冻雾", "fog"),
+    51: ("毛毛雨", "rain"), 53: ("小雨", "rain"), 55: ("中雨", "rain"),
+    61: ("小雨", "rain"), 63: ("中雨", "rain"), 65: ("大雨", "showers"),
+    71: ("小雪", "snow"), 73: ("中雪", "snow"), 75: ("大雪", "snow"),
+    80: ("阵雨", "rain"), 81: ("强阵雨", "showers"), 82: ("暴雨", "showers"),
+    95: ("雷阵雨", "bolt"), 96: ("雷阵雨冰雹", "bolt"), 99: ("强雷暴", "bolt"),
 }
 
 DEFAULT_CONFIG = {
@@ -152,16 +161,27 @@ def get_battery():
     cap = read_text(os.path.join(BAT_DIR, "capacity"), "--")
     status = read_text(os.path.join(BAT_DIR, "status"), "")
     temp_raw = read_text(os.path.join(BAT_DIR, "temp"), "")
+    pwr_raw = read_text(os.path.join(BAT_DIR, "power_avg"), "")
+    volt_raw = read_text(os.path.join(BAT_DIR, "voltage_now"), "")
+    cyc = read_text(os.path.join(BAT_DIR, "cycle_count"), "--")
     online = read_text(CHARGER_ONLINE_PATH, "0") == "1"
     try:
         temp = f"{int(temp_raw) / 10.0:.1f}°C"
     except ValueError:
         temp = "--°C"
     try:
+        pwr = f"{abs(int(pwr_raw)) / 1e6:.2f}W"
+    except ValueError:
+        pwr = "--W"
+    try:
+        volt = f"{int(volt_raw) / 1e6:.2f}V"
+    except ValueError:
+        volt = "--V"
+    try:
         cap_i = max(0, min(100, int(cap)))
     except ValueError:
         cap_i = 0
-    return cap_i, status, temp, online
+    return cap_i, status, temp, pwr, volt, cyc, online
 
 
 class Backend:
@@ -183,11 +203,18 @@ class Backend:
 
         self.prev_cpu = None
         self.cpu_pct = 0
+        self.cpu_hist = [4] * 28
         self.ip_str = get_wifi_ip()
         self.last_ip_check = time.monotonic()
         self.last_bl_val = None
         self.last_bl_power = None
         self.manual_sleep = False
+
+        tz = timezone(timedelta(hours=int(self.config.get("tz_offset", 8))))
+        today = datetime.now(tz).date()
+        self.cal_year = today.year
+        self.cal_month = today.month
+        self.cal_selected = today
 
     def save_config(self):
         try:
@@ -214,12 +241,18 @@ class Backend:
             title = str(it.get("title") or "").strip()
             if not title:
                 continue
+            subs = []
+            for st in (it.get("subtasks") or [])[:12]:
+                if isinstance(st, dict) and st.get("title"):
+                    subs.append({"title": str(st["title"]).strip(), "done": bool(st.get("done"))})
             cleaned.append({
                 "title": title,
+                "kind": str(it.get("kind") or ("project" if it.get("total_count") else "journal")),
                 "category": str(it.get("category") or "work"),
                 "due": str(it.get("due") or ""),
                 "done_count": int(it.get("done_count") or 0),
                 "total_count": int(it.get("total_count") or 0),
+                "subtasks": subs,
             })
         return cleaned
 
@@ -300,6 +333,7 @@ class Backend:
                 if dt > 0:
                     self.cpu_pct = max(0, min(100, int(round((dt - (cur[0] - self.prev_cpu[0])) * 100 / dt))))
             self.prev_cpu = cur
+            self.cpu_hist = self.cpu_hist[1:] + [self.cpu_pct]
         except Exception:
             pass
 
@@ -320,6 +354,7 @@ class Backend:
             cur = raw.get("current") or {}
             daily = raw.get("daily") or {}
             times = daily.get("time") or []
+            dcodes = daily.get("weather_code") or []
             mins = daily.get("temperature_2m_min") or []
             maxs = daily.get("temperature_2m_max") or []
             rises = daily.get("sunrise") or []
@@ -327,11 +362,23 @@ class Backend:
             tz = timezone(timedelta(hours=int(self.config.get("tz_offset", 8))))
             days = []
             labels = ("今天", "明天", "后天", "第4天", "第5天")
-            for i in range(min(3, len(times))):
+            for i in range(min(5, len(times))):
                 lo = int(round(mins[i])) if i < len(mins) and mins[i] is not None else None
                 hi = int(round(maxs[i])) if i < len(maxs) and maxs[i] is not None else None
-                days.append({"label": labels[i], "min": lo, "max": hi})
+                dc = int(dcodes[i]) if i < len(dcodes) and dcodes[i] is not None else 2
+                ddesc, dicon = WMO_INFO.get(dc, ("多云", "cloud"))
+                days.append({
+                    "label": labels[i],
+                    "date": str(times[i])[-5:].replace("-", "/"),
+                    "desc": ddesc,
+                    "icon": dicon,
+                    "min": lo,
+                    "max": hi,
+                    "sunrise": (rises[i].split("T")[-1][:5] if i < len(rises) else "--:--"),
+                    "sunset": (sets[i].split("T")[-1][:5] if i < len(sets) else "--:--"),
+                })
             wcode = int(cur.get("weather_code", 0) or 0)
+            cdesc, cicon = WMO_INFO.get(wcode, ("多云", "cloud"))
             wx = {
                 "city": city,
                 "freshness": "current",
@@ -339,7 +386,8 @@ class Backend:
                 "feels_like": int(round(cur["apparent_temperature"])) if cur.get("apparent_temperature") is not None else None,
                 "humidity": int(round(cur["relative_humidity_2m"])) if cur.get("relative_humidity_2m") is not None else None,
                 "wind_kmh": round(float(cur["wind_speed_10m"]), 1) if cur.get("wind_speed_10m") is not None else None,
-                "desc": WMO_DESC.get(wcode, "多云"),
+                "desc": cdesc,
+                "icon": cicon,
                 "updated_hhmm": datetime.now(tz).strftime("%H:%M"),
                 "sunrise": (rises[0].split("T")[-1][:5] if rises else "--:--"),
                 "sunset": (sets[0].split("T")[-1][:5] if sets else "--:--"),
@@ -359,6 +407,73 @@ class Backend:
             return False
         return (time.time() - float(d["received_epoch"])) < 15 * 60
 
+    def _build_calendar(self, today: date) -> dict:
+        by_due = {}
+        for it in self.todos:
+            due = it.get("due")
+            if due:
+                by_due.setdefault(due, []).append(it["title"])
+
+        cal = calendar.Calendar(firstweekday=0)
+        days = list(cal.itermonthdates(self.cal_year, self.cal_month))
+        while len(days) < 42:
+            days.append(days[-1] + timedelta(days=1))
+        cells = []
+        for d in days[:42]:
+            info = day_holiday_info(d)
+            cells.append({
+                "iso": d.isoformat(),
+                "day": d.day,
+                "in_month": (d.month == self.cal_month and d.year == self.cal_year),
+                "is_today": (d == today),
+                "is_selected": (d == self.cal_selected),
+                "is_weekend": (d.weekday() >= 5),
+                "subtitle": str(info.get("subtitle") or ""),
+                "sub_kind": str(info.get("subtitle_kind") or "lunar"),
+                "badge": str(info.get("badge") or ""),
+                "todo_count": len(by_due.get(d.isoformat()) or []),
+            })
+
+        sel = self.cal_selected
+        sinfo = day_holiday_info(sel)
+        tags = []
+        if sinfo.get("lunar_holiday"):
+            tags.append(sinfo["lunar_holiday"])
+        if sinfo.get("solar_holiday") and sinfo["solar_holiday"] != sinfo.get("lunar_holiday"):
+            tags.append(sinfo["solar_holiday"])
+        if sinfo.get("solar_term"):
+            tags.append(f"节气:{sinfo['solar_term']}")
+        if sinfo.get("badge") == "休":
+            tags.append("法定休")
+        elif sinfo.get("badge") == "班":
+            tags.append("调休班")
+        diff = (sel - today).days
+        diff_lbl = "今天" if diff == 0 else (f"{diff}天后" if diff > 0 else f"{-diff}天前")
+
+        hols = []
+        for h in upcoming_holidays(today, count=4):
+            hols.append({
+                "name": h["name"],
+                "date": h["date"].strftime("%m-%d"),
+                "days": int(h["days"]),
+            })
+
+        return {
+            "year": self.cal_year,
+            "month": self.cal_month,
+            "cells": cells,
+            "selected": {
+                "ym": f"{sel.year}年{sel.month}月 · 第{sel.isocalendar()[1]}周",
+                "day": f"{sel.day:02d}",
+                "weekday": WEEKDAYS_CN[sel.weekday()],
+                "lunar": lunar_full_text(sel),
+                "tags": " · ".join(tags),
+                "diff_label": diff_lbl,
+                "due_titles": (by_due.get(sel.isoformat()) or [])[:4],
+            },
+            "holidays": hols,
+        }
+
     def build_state(self) -> dict:
         with self.lock:
             tz_off = int(self.config.get("tz_offset", 8))
@@ -368,7 +483,7 @@ class Backend:
             hol_name, days_away = next_major_countdown(d)
             hol_text = f"今日 {hol_name} 快乐" if days_away == 0 else f"距 {hol_name} 还有 {days_away} 天"
 
-            cap_i, bat_status, bat_temp, bat_online = get_battery()
+            cap_i, bat_status, bat_temp, bat_pwr, bat_volt, bat_cyc, bat_online = get_battery()
             ram_pct, ram_used, ram_total = get_mem_info()
             t = self.theme
 
@@ -392,10 +507,39 @@ class Backend:
                 pw = p.get("remaining_weekly_pct")
                 pools_out.append({
                     "name": name,
+                    "source": str(p.get("source") or ("—" if p else "待接入")),
                     "p5": int(round(float(p5))) if p5 is not None else -1,
                     "pw": int(round(float(pw))) if pw is not None else -1,
+                    "reset_5h": fmt_reset_ts(p.get("reset_5h_epoch"), tz_off),
+                    "reset_w": fmt_reset_ts(p.get("reset_weekly_epoch"), tz_off, include_date=True),
                 })
-            win_today = ((ai.get("windows") or {}).get("today")) or {}
+
+            windows_raw = ai.get("windows") or {}
+            windows_out = {}
+            for wk in ("today", "7d", "30d"):
+                wobj = windows_raw.get(wk) or {}
+                tools_out = []
+                for tl in (wobj.get("tools") or [])[:5]:
+                    if isinstance(tl, dict):
+                        tools_out.append({
+                            "name": str(tl.get("name") or "—"),
+                            "tokens": fmt_tokens(tl.get("total_tokens")),
+                            "reqs": int(tl.get("requests") or 0),
+                        })
+                windows_out[wk] = {
+                    "total_tokens": fmt_tokens(wobj.get("total_tokens")),
+                    "requests": int(wobj.get("requests") or 0),
+                    "cost": fmt_cost(wobj.get("cost_usd")),
+                    "input": fmt_tokens(wobj.get("input")),
+                    "output": fmt_tokens(wobj.get("output")),
+                    "cache_read": fmt_tokens(wobj.get("cache_read")),
+                    "cache_write": fmt_tokens(wobj.get("cache_write")),
+                    "inp_n": int(wobj.get("input") or 0),
+                    "out_n": int(wobj.get("output") or 0),
+                    "cr_n": int(wobj.get("cache_read") or 0),
+                    "cw_n": int(wobj.get("cache_write") or 0),
+                    "tools": tools_out,
+                }
             ai_upd = ""
             if ai.get("received_epoch"):
                 try:
@@ -407,60 +551,59 @@ class Backend:
                 "city": str(self.config.get("weather_city", "南通")),
                 "freshness": self.weather_freshness,
                 "temp": None, "feels_like": None, "humidity": None, "wind_kmh": None,
-                "desc": "读取中", "updated_hhmm": "", "sunrise": "--:--", "sunset": "--:--",
-                "daily": [{"label": "今天", "min": None, "max": None},
-                          {"label": "明天", "min": None, "max": None},
-                          {"label": "后天", "min": None, "max": None}],
+                "desc": "读取中", "icon": "cloud", "updated_hhmm": "", "sunrise": "--:--", "sunset": "--:--",
+                "daily": [{"label": lbl, "date": "--/--", "desc": "--", "icon": "cloud",
+                           "min": None, "max": None, "sunrise": "--:--", "sunset": "--:--"}
+                          for lbl in ("今天", "明天", "后天", "第4天", "第5天")],
             }
+            sc = "充电中" if bat_status == "Charging" else ("已插线未充" if bat_online else "未插线")
+            lim = f"{self.config.get('charge_start', 78)}%->{self.config.get('charge_end', 80)}%" if self.config.get("battery_limit_enabled", True) else "未限制"
 
             return {
                 "ts": time.time(),
                 "theme": {
-                    "name": t.name,
-                    "title": t.title,
-                    "bg": t.bg,
-                    "card": t.card,
-                    "inner": t.inner,
-                    "border": t.border,
-                    "text": t.text,
-                    "muted": t.muted,
-                    "wallpaper": t.wallpaper,
+                    "name": t.name, "title": t.title, "style": t.style, "wallpaper": t.wallpaper,
+                    "bg": t.bg, "card": t.card, "inner": t.inner, "border": t.border, "track": t.track,
+                    "text": t.text, "muted": t.muted, "dim": t.dim,
+                    "sky": t.sky, "purple": t.purple, "green": t.green, "amber": t.amber, "red": t.red,
+                },
+                "themes_list": [{"name": k, "title": v.title} for k, v in THEMES.items()],
+                "settings": {
+                    "brightness_pct": int(self.config.get("brightness_pct", 55)),
+                    "night_dim_enabled": bool(self.config.get("night_dim_enabled", True)),
+                    "battery_limit_enabled": bool(self.config.get("battery_limit_enabled", True)),
+                    "sleep": bool(self.manual_sleep),
                 },
                 "clock": {
-                    "hh": now.strftime("%H"),
-                    "mm": now.strftime("%M"),
-                    "ss": now.strftime("%S"),
+                    "hh": now.strftime("%H"), "mm": now.strftime("%M"), "ss": now.strftime("%S"),
                     "date": f"{now.year}年{now.month}月{now.day}日",
                     "weekday": WEEKDAYS_CN[now.weekday()],
                     "lunar": lunar_full_text(d),
-                    "holiday": hol_text,
-                    "hol_urgent": days_away <= 7,
+                    "holiday": hol_text, "hol_urgent": days_away <= 7,
                     "tz_label": f"{'北京时间' if tz_off == 8 else '本地时间'} · UTC{tz_off:+d}",
-                    "sunrise": wx.get("sunrise", "--:--"),
-                    "sunset": wx.get("sunset", "--:--"),
+                    "sunrise": wx.get("sunrise", "--:--"), "sunset": wx.get("sunset", "--:--"),
                 },
                 "weather": wx,
+                "preset_cities": [{"name": n, "lat": la, "lon": lo} for n, la, lo in PRESET_CITIES],
                 "ai": {
                     "online": self._ai_online(),
                     "updated": ai_upd,
                     "pools": pools_out,
-                    "today_tokens": fmt_tokens(win_today.get("total_tokens")),
-                    "today_reqs": int(win_today.get("requests") or 0),
+                    "today_tokens": windows_out["today"]["total_tokens"],
+                    "today_reqs": windows_out["today"]["requests"],
+                    "windows": windows_out,
                 },
                 "todos": self.todos[:24],
                 "todo_count": len(self.todos),
                 "device": {
-                    "ip": self.ip_str,
-                    "temp": bat_temp,
-                    "bat_pct": cap_i,
-                    "bat_charging": bat_status == "Charging",
-                    "bat_online": bat_online,
-                    "mem_pct": ram_pct,
-                    "mem_text": f"{ram_used}M",
-                    "disk": get_free_storage(),
-                    "cpu_pct": self.cpu_pct,
-                    "uptime": get_uptime(),
+                    "ip": self.ip_str, "temp": bat_temp, "bat_pct": cap_i,
+                    "bat_charging": bat_status == "Charging", "bat_online": bat_online,
+                    "power": f"{sc} · {bat_pwr}", "voltage": bat_volt, "cycles": f"{bat_cyc} 次",
+                    "limit": lim, "mem_pct": ram_pct, "mem_text": f"{ram_used}M",
+                    "mem_full": f"{ram_used}/{ram_total}M", "disk": get_free_storage(),
+                    "cpu_pct": self.cpu_pct, "cpu_hist": list(self.cpu_hist), "uptime": get_uptime(),
                 },
+                "calendar": self._build_calendar(d),
             }
 
     def write_state(self):
@@ -493,9 +636,62 @@ class Backend:
             self.set_theme(str(cmd_obj["theme"]))
         elif action == "refresh_weather":
             threading.Thread(target=self._refresh_weather_now, daemon=True).start()
+        elif action == "set_city" and cmd_obj.get("city"):
+            with self.lock:
+                self.config["weather_city"] = str(cmd_obj["city"])
+                if cmd_obj.get("lat") is not None:
+                    self.config["weather_lat"] = float(cmd_obj["lat"])
+                if cmd_obj.get("lon") is not None:
+                    self.config["weather_lon"] = float(cmd_obj["lon"])
+            self.save_config()
+            threading.Thread(target=self._refresh_weather_now, daemon=True).start()
+        elif action == "set_brightness" and cmd_obj.get("pct") is not None:
+            pct = max(40, min(100, int(cmd_obj["pct"])))
+            with self.lock:
+                self.config["brightness_pct"] = pct
+            self.save_config()
+            self.apply_backlight()
+            self.write_state()
+        elif action == "toggle_night_dim":
+            with self.lock:
+                self.config["night_dim_enabled"] = not bool(self.config.get("night_dim_enabled", True))
+            self.save_config()
+            self.apply_backlight()
+            self.write_state()
+        elif action == "toggle_battery_limit":
+            with self.lock:
+                self.config["battery_limit_enabled"] = not bool(self.config.get("battery_limit_enabled", True))
+            self.save_config()
+            self.apply_battery_limit()
+            self.write_state()
         elif action == "sleep_toggle":
             self.manual_sleep = not self.manual_sleep
             self.apply_backlight()
+            self.write_state()
+        elif action == "cal_shift":
+            delta = int(cmd_obj.get("delta") or 0)
+            m = self.cal_month + delta
+            y = self.cal_year
+            while m < 1:
+                m += 12
+                y -= 1
+            while m > 12:
+                m -= 12
+                y += 1
+            self.cal_year, self.cal_month = y, m
+            self.write_state()
+        elif action == "cal_today":
+            tz = timezone(timedelta(hours=int(self.config.get("tz_offset", 8))))
+            td = datetime.now(tz).date()
+            self.cal_year, self.cal_month, self.cal_selected = td.year, td.month, td
+            self.write_state()
+        elif action == "cal_select" and cmd_obj.get("iso"):
+            try:
+                sd = date.fromisoformat(str(cmd_obj["iso"]))
+                self.cal_selected, self.cal_year, self.cal_month = sd, sd.year, sd.month
+                self.write_state()
+            except ValueError:
+                pass
 
     def _refresh_weather_now(self):
         self.fetch_weather()
