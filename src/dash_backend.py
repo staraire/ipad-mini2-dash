@@ -35,8 +35,8 @@ TODO_CACHE_FILE = "/tmp/ipad-dash-todos.json"
 PUSHED_TODO_CACHE_FILE = "/tmp/ipad-dash-pushed-todos.json"
 CMD_SOCK_PATH = "/tmp/ipad-dash-cmd.sock"
 
-BAT_DIR = "/sys/class/power_supply/bq27545"
-CHARGER_ONLINE_PATH = "/sys/class/power_supply/tristar-charger/online"
+BAT_DIR = "/sys/class/power_supply/battery"
+CHARGER_ONLINE_PATH = "/sys/class/power_supply/lightning/online"
 BL_DIR = "/sys/class/backlight/backlight"
 
 WEEKDAYS_CN = ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"]
@@ -197,14 +197,19 @@ class Backend:
 
     def _normalize_todos(self, raw):
         if isinstance(raw, dict):
-            items = raw.get("items") or []
+            if "journal_items" in raw or "project_items" in raw:
+                j = [x for x in (raw.get("journal_items") or []) if isinstance(x, dict)]
+                p = [x for x in (raw.get("project_items") or []) if isinstance(x, dict) and not x.get("linked_in_journal")]
+                items = j + p
+            else:
+                items = raw.get("items") or []
         elif isinstance(raw, list):
             items = raw
         else:
             items = []
         cleaned = []
         for it in items:
-            if not isinstance(it, dict):
+            if not isinstance(it, dict) or it.get("done"):
                 continue
             title = str(it.get("title") or "").strip()
             if not title:

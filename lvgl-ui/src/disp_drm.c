@@ -10,6 +10,7 @@
 #include <linux/input.h>
 #include <poll.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -61,7 +62,13 @@ static pthread_cond_t g_cv_go = PTHREAD_COND_INITIALIZER;
 static pthread_cond_t g_cv_done = PTHREAD_COND_INITIALIZER;
 static int g_job_ready = 0;
 static int g_worker_stop = 0;
+static volatile sig_atomic_t g_dump_shot = 0;
 static rot_job_t g_worker_job;
+
+static void on_sigusr1(int sig) {
+    (void)sig;
+    g_dump_shot = 1;
+}
 
 static uint32_t tick_cb(void) {
     struct timespec ts;
@@ -289,6 +296,14 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
     }
 
     int back = g_disp.use_drm ? (g_disp.front ^ 1) : 0;
+    if (g_dump_shot) {
+        g_dump_shot = 0;
+        FILE *sf = fopen("/tmp/lvgl-shot.raw", "wb");
+        if (sf) {
+            (void)fwrite(g_disp.shadow, 4, (size_t)DASH_LOG_W * DASH_LOG_H, sf);
+            fclose(sf);
+        }
+    }
     if (g_disp.use_drm) wait_drm_flip();
 
     int mid = (DASH_LOG_H / 2) & ~1;
@@ -396,6 +411,7 @@ lv_display_t *dash_disp_init(void) {
     if (!g_disp.shadow) return NULL;
     memset(g_disp.shadow, 0, shadow_bytes);
 
+    signal(SIGUSR1, on_sigusr1);
     pthread_create(&g_worker, NULL, rot_worker_fn, NULL);
     g_worker_started = 1;
 
