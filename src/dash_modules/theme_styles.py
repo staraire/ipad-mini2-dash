@@ -78,6 +78,9 @@ class ThemeStyle:
     def paint_card(self, widget, painter, theme, *, code="", header_band=False, footer_band=0) -> bool:
         return False
 
+    def paint_subcard(self, widget, painter, theme) -> bool:
+        return False
+
     def paint_holiday_banner(self, widget, painter, theme) -> None:
         return
 
@@ -330,11 +333,13 @@ QFrame#TopBar QPushButton:pressed {
 }
 QFrame#Rule { background: #CC9144; border: none; min-height: 4px; max-height: 4px; }
 QLabel#PillOnline { background: #2E7D32; color: #FFF8E7; border: 4px solid #1B4D1E; border-radius: 0px; padding: 4px 16px; font-size: 24px; font-weight: 700; }
-QLabel#PillReserved { background: #E8BF72; color: #3A1D0B; border: 4px solid #713713; border-radius: 0px; padding: 4px 14px; font-size: 24px; font-weight: 700; }
-QLabel#BadgePill { background: #C95B22; color: #FFF8E7; border: 4px solid #6B2A0A; border-radius: 0px; padding: 4px 14px; font-size: 24px; font-weight: 700; }
+QLabel#PillReserved { background: #E8BF72; color: #3A1D0B; border: 4px solid #713713; border-radius: 0px; padding: 4px 16px; min-width: 68px; font-size: 24px; font-weight: 700; }
+QLabel#PillCached { background: #EFA52A; color: #3A1D0B; border: 4px solid #713713; border-radius: 0px; padding: 4px 16px; min-width: 68px; font-size: 24px; font-weight: 700; }
+QLabel#BadgePill { background: #C95B22; color: #FFF8E7; border: 4px solid #6B2A0A; border-radius: 0px; padding: 4px 16px; min-width: 68px; font-size: 24px; font-weight: 700; }
 QLabel#Weekday { background: #E5A24C; color: #3A1D0B; border: 4px solid #5E2E10; border-radius: 0px; padding: 4px 18px; font-size: 32px; font-weight: 700; }
 QLabel#HolidayUrgent, QLabel#HolidayToday, QLabel#HolidayNormal { background: transparent; border: none; color: #3A1D0B; padding: 8px 36px; font-size: 30px; font-weight: 700; }
-QFrame#SubCard { background: #ECC16E; border-top: 4px solid #874316; border-left: 4px solid #874316; border-bottom: 4px solid #FFCA7A; border-right: 4px solid #FFCA7A; border-radius: 0px; }
+QFrame#SubCard { background: transparent; border: none; }
+QFrame#DetailOverlay QFrame#SubCard { background: #ECC16E; border-top: 4px solid #874316; border-left: 4px solid #874316; border-bottom: 4px solid #FFCA7A; border-right: 4px solid #FFCA7A; border-radius: 0px; }
 QFrame#Drawer { background: #482816; border-left: 12px solid #843B16; }
 QFrame#Drawer QLabel { color: #F7DCA8; }
 QFrame#DrawerSection { background: #F8D88E; border-top: 8px solid #FFBB61; border-left: 8px solid #FFBB61; border-bottom: 8px solid #48200F; border-right: 8px solid #48200F; border-radius: 0px; }
@@ -448,18 +453,42 @@ QFrame#DrawerSection QLabel { color: #3A1D0B; }
 
         # Optional header & footer bands
         if header_band:
-            p.fillRect(ix, iy, iw, 56, QColor("#EFC16D"))
-            p.fillRect(ix, iy + 56, iw, 4, QColor("#B87330"))
+            p.fillRect(ix, iy, iw, 68, QColor("#EFC16D"))
+            if code == "MET-02 // ENV":
+                p.fillRect(ix, iy + 68, iw, 4, QColor("#B87330"))
         if footer_band > 0:
             fy = iy + ih - int(footer_band)
             p.fillRect(ix, fy, iw, int(footer_band), QColor("#EFC270"))
-            p.fillRect(ix, fy - 4, iw, 4, QColor("#B87330"))
 
         # 4 chunky 16x16px brass corner studs
         for sx, sy in ((8, 8), (w - 24, 8), (8, h - 24), (w - 24, h - 24)):
             p.fillRect(sx, sy, 16, 16, QColor("#633015"))
             p.fillRect(sx + 4, sy + 4, 8, 8, QColor("#D99A45"))
             p.fillRect(sx + 4, sy + 4, 4, 4, QColor("#FFE49A"))
+
+        p.restore()
+        return True
+
+    def paint_subcard(self, widget, p, theme) -> bool:
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtGui import QColor
+
+        w, h = int(widget.width()), int(widget.height())
+        p.save()
+        p.setRenderHint(p.RenderHint.Antialiasing, False)
+        p.setPen(Qt.PenStyle.NoPen)
+
+        # 16px chunky pixel-wood frame for 3-day Weather tiles (4px virtual pixel grid)
+        self._fill_stepped(p, 0, 0, w, h, 8, QColor("#48200F"))
+        self._fill_stepped(p, 4, 4, w - 8, h - 8, 4, QColor("#843B16"))
+        p.fillRect(8, 4, w - 16, 4, QColor("#FFBB61"))
+        p.fillRect(4, 8, 4, h - 16, QColor("#FFBB61"))
+        self._fill_stepped(p, 8, 8, w - 16, h - 16, 4, QColor("#D98232"))
+        p.fillRect(12, 12, w - 24, h - 24, QColor("#6B3014"))
+        # Warm golden inner fill with subtle top/left inner shadow
+        p.fillRect(16, 16, w - 32, h - 32, QColor("#F3C872"))
+        p.fillRect(16, 16, w - 32, 4, QColor("#DCA557"))
+        p.fillRect(16, 16, 4, h - 32, QColor("#DCA557"))
 
         p.restore()
         return True

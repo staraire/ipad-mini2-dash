@@ -69,6 +69,21 @@ class ClickableCard(Themed, QFrame):
         super().mouseReleaseEvent(event)
 
 
+class StyledSubCard(Themed, QFrame):
+    """Inner tile card delegating optional custom frame painting to ThemeStyle."""
+
+    def __init__(self, object_name: str = "SubCard", parent=None):
+        super().__init__(parent)
+        self.setObjectName(object_name)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        handled = get_style(self.theme).paint_subcard(self, p, self.theme)
+        p.end()
+        if not handled:
+            super().paintEvent(event)
+
+
 class HolidayScrollLabel(Themed, QLabel):
     """Holiday countdown pill delegating optional banner chrome to ThemeStyle."""
 

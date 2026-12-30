@@ -94,6 +94,7 @@ from dash_modules.widgets import (
     RingGauge,
     SparklineWidget,
     StackedBarWidget,
+    StyledSubCard,
     Themed,
     ToggleSwitch,
 )
@@ -318,7 +319,7 @@ def rule():
 
 def card_layout(card):
     layout = QVBoxLayout(card)
-    layout.setContentsMargins(26, 26, 26, 26)
+    layout.setContentsMargins(34, 28, 34, 28)
     layout.setSpacing(16)
     return layout
 
@@ -789,7 +790,7 @@ class DashboardWindow(QWidget):
             root.addLayout(row)
 
     def _clock_card(self):
-        card = ClickableCard(code="UEG-01 // CLK", footer_band=62)
+        card = ClickableCard(code="UEG-01 // CLK", footer_band=66)
         card.clicked.connect(lambda: self.open_overlay("calendar"))
         layout = card_layout(card)
         date_row = QHBoxLayout()
@@ -870,10 +871,9 @@ class DashboardWindow(QWidget):
         strip.setSpacing(14)
         self.wx_mini = []
         for day in ("今天", "明天", "后天"):
-            tile = QFrame()
-            tile.setObjectName("SubCard")
+            tile = StyledSubCard()
             fl = QVBoxLayout(tile)
-            fl.setContentsMargins(12, 14, 12, 14)
+            fl.setContentsMargins(16, 18, 16, 18)
             fl.setSpacing(6)
             top = QHBoxLayout()
             top.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -892,7 +892,7 @@ class DashboardWindow(QWidget):
         return card
 
     def _ai_card(self):
-        card = ClickableCard(code="550W-03 // AI", header_band=True, footer_band=104)
+        card = ClickableCard(code="550W-03 // AI", header_band=True, footer_band=114)
         card.clicked.connect(lambda: self.open_overlay("ai"))
         layout = card_layout(card)
         header = QHBoxLayout()
@@ -935,7 +935,7 @@ class DashboardWindow(QWidget):
         return card
 
     def _todo_card(self):
-        card = ClickableCard(code="OPS-04 // TODO", header_band=True, footer_band=62)
+        card = ClickableCard(code="OPS-04 // TODO", header_band=True, footer_band=66)
         card.clicked.connect(lambda: self.open_overlay("todo"))
         layout = card_layout(card)
         header = QHBoxLayout()
@@ -948,18 +948,20 @@ class DashboardWindow(QWidget):
             divider = rule()
             layout.addWidget(divider)
             row_widget = QWidget()
-            row_widget.setMinimumHeight(86)
+            row_widget.setMinimumHeight(82)
             row = QHBoxLayout(row_widget)
             row.setContentsMargins(0, 0, 0, 0)
-            row.setSpacing(16)
+            row.setSpacing(14)
             check = make_label("☐", 38, "sky", center=True)
             check.setFixedWidth(42)
             title = make_label("", 30)
             title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             badge = QLabel()
+            badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            badge.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             row.addWidget(check)
             row.addWidget(title, 1)
-            row.addWidget(badge)
+            row.addWidget(badge, 0, Qt.AlignmentFlag.AlignVCenter)
             layout.addWidget(row_widget)
             self.todo_rows.append((divider, row_widget, check, title, badge))
         self.todo_card_empty = make_label("", 30, "muted")
@@ -2000,13 +2002,16 @@ class DashboardWindow(QWidget):
                 set_pill_style(badge, item["due"][5:], "PillCached")
             else:
                 set_pill_style(badge, TODO_CATEGORY_LABELS[item["category"]], "BadgePill")
+            badge.adjustSize()
+            badge_w = max(badge.sizeHint().width(), 88)
+            badge.setMinimumWidth(badge_w)
             p_label = {1: "[急]", 2: "[高]"}.get(item.get("priority", 4), "")
             raw_title = f"{p_label} {item['title']}".strip() if p_label else item["title"]
             text = " ".join(raw_title.split())
-            width = row.parentWidget().width() - 56 - 16 - badge.sizeHint().width()
+            width = row.parentWidget().width() - 68 - 14 - badge_w
             if not is_project:
-                width -= check.width() + 16
-            title.setText(title.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, width))
+                width -= check.width() + 14
+            title.setText(title.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, max(80, width)))
 
     def _select_todo_filter(self, key):
         self.todo_filter = key
