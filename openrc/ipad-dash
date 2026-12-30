@@ -14,9 +14,13 @@ export QT_QPA_FB_HIDECURSOR="1"
 export QT_QPA_FONTDIR="/usr/share/fonts"
 
 depend() {
-    need localmount orchard-a7-wifi iwd
+    need localmount
+    after orchard-a7-wifi iwd
 }
 
 start_pre() {
+    if [ -f /var/log/ipad-dash.log ] && [ "$(wc -c < /var/log/ipad-dash.log 2>/dev/null || echo 0)" -gt 1048576 ]; then
+        : > /var/log/ipad-dash.log
+    fi
     printf '\033[?25l\033[9;0]' > /dev/tty1 2>/dev/null || true
 }

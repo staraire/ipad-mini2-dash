@@ -37,7 +37,12 @@ def _handle_signal(signum, frame):
 
 def _heartbeat_age() -> float | None:
     try:
-        return max(0.0, time.time() - os.path.getmtime(HEARTBEAT_PATH))
+        with open(HEARTBEAT_PATH, "r") as f:
+            raw = f.read().strip()
+        try:
+            return max(0.0, time.monotonic() - float(raw))
+        except ValueError:
+            return max(0.0, time.time() - os.path.getmtime(HEARTBEAT_PATH))
     except OSError:
         return None
 
@@ -52,7 +57,7 @@ def _kill_child(proc):
         try:
             proc.kill()
             proc.wait(timeout=3)
-        except OSError:
+        except (OSError, subprocess.TimeoutExpired):
             pass
     except OSError:
         pass

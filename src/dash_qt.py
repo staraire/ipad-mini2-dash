@@ -452,28 +452,41 @@ class KeyWatcher(QObject):
         KEY_POWER = 116
         fmt = "llHHi"
         sz = struct.calcsize(fmt)
-        try:
-            fd = os.open(KEY_DEV, os.O_RDONLY | os.O_NONBLOCK)
-        except OSError:
-            return
-        try:
-            while self._running:
-                r, _, _ = select.select([fd], [], [], 0.5)
-                if not r:
-                    continue
-                try:
-                    data = os.read(fd, sz * 8)
-                except OSError:
-                    continue
-                for off in range(0, len(data) - (len(data) % sz), sz):
-                    _, _, et, code, val = struct.unpack_from(fmt, data, off)
-                    if et == EV_KEY and val == 1:
-                        if code == KEY_HOME:
-                            self.wake_requested.emit()
-                        elif code == KEY_POWER:
-                            self.power_toggled.emit()
-        finally:
-            os.close(fd)
+        while self._running:
+            try:
+                fd = os.open(KEY_DEV, os.O_RDONLY | os.O_NONBLOCK)
+            except OSError:
+                for _ in range(10):
+                    if not self._running:
+                        return
+                    time.sleep(0.5)
+                continue
+            try:
+                while self._running:
+                    r, _, _ = select.select([fd], [], [], 0.5)
+                    if not r:
+                        continue
+                    try:
+                        data = os.read(fd, sz * 8)
+                    except BlockingIOError:
+                        continue
+                    except OSError:
+                        break
+                    if not data:
+                        break
+                    for off in range(0, len(data) - (len(data) % sz), sz):
+                        _, _, et, code, val = struct.unpack_from(fmt, data, off)
+                        if et == EV_KEY and val == 1:
+                            if code == KEY_HOME:
+                                self.wake_requested.emit()
+                            elif code == KEY_POWER:
+                                self.power_toggled.emit()
+            finally:
+                os.close(fd)
+            for _ in range(10):
+                if not self._running:
+                    return
+                time.sleep(0.5)
 
 
 class WakeEventFilter(QObject):
@@ -2152,10 +2165,8 @@ class DashboardWindow(QWidget):
             max_b = 2047
         if force_pct is not None:
             pct = max(0, min(100, int(force_pct)))
-            target_power = 4 if pct == 0 else 0
         elif self.manual_sleep:
             pct = 0
-            target_power = 4
         else:
             tz = timezone(timedelta(hours=self._tz_offset()))
             hour = datetime.now(tz).hour
@@ -2164,17 +2175,17 @@ class DashboardWindow(QWidget):
             in_night = (hour >= ns or hour < ne) if ns > ne else (ns <= hour < ne)
             if in_night and self.config.get("night_auto_off", True) and time.monotonic() >= self.night_wake_until:
                 pct = max(0, min(100, int(self.config.get("night_brightness_pct", 20))))
-                target_power = 4 if pct == 0 else 0
             else:
                 pct = max(MIN_MANUAL_BRIGHTNESS, min(100, int(self.config.get("brightness_pct", 55))))
-                target_power = 0
-        target_val = int(round(max_b * pct / 100.0))
-        if target_power != self._last_bl_power:
-            write_text(os.path.join(BL_DIR, "bl_power"), target_power)
-            self._last_bl_power = target_power
-        if target_val != self._last_bl_val:
-            write_text(os.path.join(BL_DIR, "brightness"), target_val)
-            self._last_bl_val = target_val
+        if pct == 0:
+            if self._last_bl_power != 4 and write_text(os.path.join(BL_DIR, "bl_power"), 4):
+                self._last_bl_power = 4
+        else:
+            target_val = int(round(max_b * pct / 100.0))
+            if target_val != self._last_bl_val and write_text(os.path.join(BL_DIR, "brightness"), target_val):
+                self._last_bl_val = target_val
+            if self._last_bl_power != 0 and write_text(os.path.join(BL_DIR, "bl_power"), 0):
+                self._last_bl_power = 0
         self.screen_is_off = (pct == 0)
 
     def apply_battery_limit(self):
@@ -2182,15 +2193,23 @@ class DashboardWindow(QWidget):
             return
         start_p = os.path.join(BAT_DIR, "charge_control_start_threshold")
         end_p = os.path.join(BAT_DIR, "charge_control_end_threshold")
-        s, e = (
-            (int(self.config.get("charge_start", 78)), int(self.config.get("charge_end", 80)))
-            if self.config.get("battery_limit_enabled", True)
-            else (95, 100)
-        )
         try:
+            s, e = (
+                (int(self.config.get("charge_start", 78)), int(self.config.get("charge_end", 80)))
+                if self.config.get("battery_limit_enabled", True)
+                else (95, 100)
+            )
+        except (TypeError, ValueError):
+            return
+        if not (0 <= s < e <= 100):
+            return
+        try:
+            cur_start = int(read_text(start_p, "-1"))
             cur_end = int(read_text(end_p, "100"))
         except ValueError:
-            cur_end = 100
+            cur_start, cur_end = -1, 100
+        if (cur_start, cur_end) == (s, e):
+            return
         if s < cur_end:
             write_text(start_p, s)
             write_text(end_p, e)
@@ -2239,7 +2258,7 @@ class DashboardWindow(QWidget):
         try:
             tmp = "/run/ipad-dash.heartbeat.tmp"
             with open(tmp, "w") as f:
-                f.write(f"{time.time():.0f}\n")
+                f.write(f"{time.monotonic():.2f}\n")
             os.replace(tmp, "/run/ipad-dash.heartbeat")
         except OSError:
             pass

@@ -167,6 +167,7 @@ print(json.dumps(obj, ensure_ascii=False))
 """.strip()
 REMOTE_TELEMETRY_B64 = base64.b64encode(REMOTE_TELEMETRY_PY.encode("utf-8")).decode("ascii")
 CRITICAL_DMESG_RE = re.compile(r"I/O error|RTKit crashed|EXT4-fs error|Out of memory", re.I)
+KMSG_ALERT_RE = re.compile(r"I/O stuck|GC took|RTKit crashed|I/O error|EXT4-fs error|Out of memory|oom-kill|Kernel panic", re.I)
 SHANGHAI = timezone(timedelta(hours=8), "Asia/Shanghai")
 WINDOW_DAYS = {"today": 1, "7d": 7, "30d": 30}
 TOKEN_FIELDS = ("input", "output", "cache_read", "cache_write")
@@ -808,6 +809,7 @@ class HostAgent:
             self.run_telemetry(scheduled=True)
 
     def kmsg_loop(self):
+        last_boot_id = None
         last_seq = -1
         while not self.stop.is_set():
             with self.changed:
@@ -826,7 +828,7 @@ class HostAgent:
                 "-o", "StrictHostKeyChecking=no",
                 "-o", "UserKnownHostsFile=NUL",
                 f"{user}@{host}",
-                "cat /dev/kmsg",
+                "sh -c 'echo BOOT_ID=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null); exec cat /dev/kmsg'",
             ]
             proc = None
             rc = None
@@ -855,17 +857,27 @@ class HostAgent:
                     now_local = datetime.now().astimezone()
                     ts_local = now_local.isoformat(timespec="seconds")
                     kmsg_file = LOG_DIR / f"kmsg-{now_local.strftime('%Y-%m-%d')}.log"
+                    if line.startswith("BOOT_ID="):
+                        boot_id = line.split("=", 1)[1].strip()
+                        if boot_id:
+                            if last_boot_id is not None and boot_id != last_boot_id:
+                                _append_text_line(
+                                    kmsg_file,
+                                    f"[{ts_local}] --- KMSG REBOOT DETECTED ({last_boot_id[:8]} -> {boot_id[:8]}) ---",
+                                )
+                                last_seq = -1
+                            last_boot_id = boot_id
+                        continue
                     head = line.split(";", 1)[0]
                     parts = head.split(",")
                     if len(parts) >= 2 and parts[1].isdigit():
                         seq = int(parts[1])
-                        if last_seq >= 0 and seq < last_seq and seq <= 10:
-                            _append_text_line(kmsg_file, f"[{ts_local}] --- KMSG REBOOT DETECTED (seq {last_seq} -> {seq}) ---")
-                            last_seq = -1
-                        elif seq <= last_seq and seq > 10:
+                        if seq <= last_seq:
                             continue
                         last_seq = seq
                     _append_text_line(kmsg_file, f"[{ts_local}] {line}")
+                    if KMSG_ALERT_RE.search(line):
+                        _append_text_line(LOG_DIR / "alerts.log", f"[{ts_local}] KMSG ALERT: {line}")
                 rc = proc.wait(timeout=2)
             except Exception as exc:
                 rc = f"err:{exc}"
