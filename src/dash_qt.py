@@ -116,6 +116,7 @@ DEFAULT_CONFIG = {
     "night_auto_off": True,
     "night_start": 18,
     "night_end": 7,
+    "night_brightness_pct": 20,
     "touch_wake": True,
     "battery_limit_enabled": True,
     "charge_start": 78,
@@ -553,6 +554,8 @@ class DashboardWindow(QWidget):
 
         if not DESKTOP_MODE:
             self.setCursor(Qt.CursorShape.BlankCursor)
+        self._last_bl_val = None
+        self._last_bl_power = None
         self.apply_backlight()
         self.apply_battery_limit()
 
@@ -1479,7 +1482,8 @@ class DashboardWindow(QWidget):
         s1.addWidget(self.bright_slider)
 
         nrow = QHBoxLayout()
-        nl = make_label(f"夜间自动息屏 ({self.config['night_start']}:00-{self.config['night_end']:02d}:00)", 28, "text")
+        nbp = int(self.config.get("night_brightness_pct", 20))
+        nl = make_label(f"夜间低亮 ({self.config['night_start']}:00-{self.config['night_end']:02d}:00 · {nbp}%)", 28, "text")
         self.night_sw = ToggleSwitch(self.config.get("night_auto_off", True))
         self.night_sw.toggled.connect(self._on_night_toggled)
         nrow.addWidget(nl)
@@ -2148,8 +2152,10 @@ class DashboardWindow(QWidget):
             max_b = 2047
         if force_pct is not None:
             pct = max(0, min(100, int(force_pct)))
+            target_power = 4 if pct == 0 else 0
         elif self.manual_sleep:
             pct = 0
+            target_power = 4
         else:
             tz = timezone(timedelta(hours=self._tz_offset()))
             hour = datetime.now(tz).hour
@@ -2157,10 +2163,18 @@ class DashboardWindow(QWidget):
             ne = int(self.config.get("night_end", 7))
             in_night = (hour >= ns or hour < ne) if ns > ne else (ns <= hour < ne)
             if in_night and self.config.get("night_auto_off", True) and time.monotonic() >= self.night_wake_until:
-                pct = 0
+                pct = max(0, min(100, int(self.config.get("night_brightness_pct", 20))))
+                target_power = 4 if pct == 0 else 0
             else:
                 pct = max(MIN_MANUAL_BRIGHTNESS, min(100, int(self.config.get("brightness_pct", 55))))
-        write_text(os.path.join(BL_DIR, "brightness"), int(round(max_b * pct / 100.0)))
+                target_power = 0
+        target_val = int(round(max_b * pct / 100.0))
+        if target_power != self._last_bl_power:
+            write_text(os.path.join(BL_DIR, "bl_power"), target_power)
+            self._last_bl_power = target_power
+        if target_val != self._last_bl_val:
+            write_text(os.path.join(BL_DIR, "brightness"), target_val)
+            self._last_bl_val = target_val
         self.screen_is_off = (pct == 0)
 
     def apply_battery_limit(self):

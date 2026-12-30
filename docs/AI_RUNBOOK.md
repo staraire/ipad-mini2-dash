@@ -237,3 +237,30 @@ EOF
    orchard install alpine --disk j85-alpine.img --ibss
    orchard launch --disk j85-alpine.img --ibss
    ```
+
+---
+
+## 8. 异常断电后无法启动的无损救援流程（免重刷 iOS）
+
+如果 iPad 突然硬重启退回 iOS Hello 页，且 `orchard launch --ibss` 和 `hardware-check` 均在启动后数秒内复位回 iPadOS，**先不要重刷 iOS**，按以下顺序无损恢复（2026-12-30 实测验证）：
+
+1. 在 Ubuntu 引导机进入 DFU 后启动极简纯内存 `minimal-boot`（不加载外设模块，不挂载内置闪存）：
+   ```bash
+   ORCHARD_MIN_FREE_GB=1 ~/orchard-offline/orchard run --ibss --timeout 90 \
+     ~/.cache/orchard/recipes/*/examples/minimal-boot
+   ```
+2. 通过 `/dev/ttyACM0` 将与当前内核版本匹配的 `asp.ko`（`kernel-published-apple-4k/.../drivers/block/asp.ko`）传至 `/tmp/asp.ko` 并单独加载：
+   ```sh
+   insmod /tmp/asp.ko
+   cat /proc/partitions   # 确认看到 asp0n1: p1 p2 p3
+   ```
+   `RTKit` 会自动执行 `Band_BlankCheckPushWalkers` / `Push_AbortSkip` 清理异常断电残留的脏区块；随后可用只读无日志回放模式确认分区完好：
+   ```sh
+   mount -o ro,noload /dev/asp0n1p3 /tmp/p3 && ls -la /tmp/p3/opt/ipad-dash && umount /tmp/p3
+   ```
+3. 让 iPad 再次进入 DFU 模式，直接执行 `~/orchard-offline/orchard launch --ibss` 即可无损拉起机内 Alpine Linux。
+
+### 24/7 长期稳定性加固与崩溃捕获
+- **夜间低亮（默认 `18:00–07:00` 保持 `20%`）**：避免冬季低温下电池内阻升高，同时避免 `brightness=0` 背光归零切换；手动点击「立即息屏」时使用 `bl_power=4`，且 `apply_backlight()` 仅在数值变化时写一次 sysfs。
+- **零闪存损耗内核日志捕获**：Windows 常驻上位机 `scripts/ipad_host_agent.py` 通过 SSH 持续读取 `cat /dev/kmsg`，按天实时落盘到 `logs/kmsg-YYYY-MM-DD.log`（自带内核毫秒时间戳与断线/重启标记），iPad 端零额外磁盘写入。
+- **固定已验证版本**：日常尽量正常执行 `poweroff` 而非强制按键进 DFU，并保留 `ext4 journal` + `noatime` + `tmpfs`（`/tmp`、`/var/log`）。

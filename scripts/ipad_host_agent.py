@@ -710,9 +710,19 @@ class HostAgent:
         self.config = {key: getattr(args, key) for key in DEFAULT_CONFIG}
         self.themes = dashboard_themes()
         self.tray = None
+        self._kmsg_proc = None
+        self._kmsg_lock = Lock()
 
     def shutdown(self):
         self.stop.set()
+        with self._kmsg_lock:
+            proc = self._kmsg_proc
+            self._kmsg_proc = None
+        if proc is not None:
+            try:
+                proc.terminate()
+            except OSError:
+                pass
         with self.changed:
             self.changed.notify_all()
 
@@ -796,6 +806,83 @@ class HostAgent:
                         break
                     self.changed.wait(wait)
             self.run_telemetry(scheduled=True)
+
+    def kmsg_loop(self):
+        last_seq = -1
+        while not self.stop.is_set():
+            with self.changed:
+                enabled = self.config["telemetry_enabled"]
+                host = self.config["host"]
+                user = self.config["ssh_user"]
+            if not enabled:
+                self.stop.wait(5)
+                continue
+            cmd = [
+                "ssh",
+                "-o", "BatchMode=yes",
+                "-o", "ConnectTimeout=6",
+                "-o", "ServerAliveInterval=15",
+                "-o", "ServerAliveCountMax=2",
+                "-o", "StrictHostKeyChecking=no",
+                "-o", "UserKnownHostsFile=NUL",
+                f"{user}@{host}",
+                "cat /dev/kmsg",
+            ]
+            proc = None
+            rc = None
+            try:
+                proc = subprocess.Popen(
+                    cmd,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    creationflags=0x08000000 if os.name == "nt" else 0,
+                )
+                with self._kmsg_lock:
+                    if self.stop.is_set():
+                        proc.terminate()
+                        break
+                    self._kmsg_proc = proc
+                assert proc.stdout is not None
+                for raw in proc.stdout:
+                    if self.stop.is_set():
+                        break
+                    line = raw.rstrip("\r\n")
+                    if not line:
+                        continue
+                    now_local = datetime.now().astimezone()
+                    ts_local = now_local.isoformat(timespec="seconds")
+                    kmsg_file = LOG_DIR / f"kmsg-{now_local.strftime('%Y-%m-%d')}.log"
+                    head = line.split(";", 1)[0]
+                    parts = head.split(",")
+                    if len(parts) >= 2 and parts[1].isdigit():
+                        seq = int(parts[1])
+                        if last_seq >= 0 and seq < last_seq and seq <= 10:
+                            _append_text_line(kmsg_file, f"[{ts_local}] --- KMSG REBOOT DETECTED (seq {last_seq} -> {seq}) ---")
+                            last_seq = -1
+                        elif seq <= last_seq and seq > 10:
+                            continue
+                        last_seq = seq
+                    _append_text_line(kmsg_file, f"[{ts_local}] {line}")
+                rc = proc.wait(timeout=2)
+            except Exception as exc:
+                rc = f"err:{exc}"
+            finally:
+                with self._kmsg_lock:
+                    if self._kmsg_proc is proc:
+                        self._kmsg_proc = None
+                if proc is not None and proc.poll() is None:
+                    try:
+                        proc.terminate()
+                    except OSError:
+                        pass
+            if not self.stop.is_set():
+                now_local = datetime.now().astimezone()
+                kmsg_file = LOG_DIR / f"kmsg-{now_local.strftime('%Y-%m-%d')}.log"
+                _append_text_line(kmsg_file, f"[{now_local.isoformat(timespec='seconds')}] --- KMSG STREAM DISCONNECTED (rc={rc}) ---")
+                self.stop.wait(10)
 
     def push_loop(self):
         while not self.stop.is_set():
@@ -974,6 +1061,7 @@ def serve_console(args):
         server_thread = Thread(target=server.serve_forever, name="host-console", daemon=True)
         push_thread = Thread(target=agent.push_loop, name="host-push", daemon=True)
         tel_thread = Thread(target=agent.telemetry_loop, name="host-telemetry", daemon=True)
+        kmsg_thread = Thread(target=agent.kmsg_loop, name="host-kmsg", daemon=True)
         if os.name == "nt" and not args.no_tray:
             from win_tray import WindowsTray
 
@@ -995,6 +1083,7 @@ def serve_console(args):
         server_thread.start()
         push_thread.start()
         tel_thread.start()
+        kmsg_thread.start()
         try:
             if args.open_ui:
                 open_console(args.ui_port)
@@ -1010,6 +1099,7 @@ def serve_console(args):
             server.shutdown()
             push_thread.join()
             tel_thread.join()
+            kmsg_thread.join(timeout=3)
             with agent.push_lock:
                 pass
             with agent.telemetry_lock:
