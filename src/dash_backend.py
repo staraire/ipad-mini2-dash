@@ -36,9 +36,22 @@ TODO_CACHE_FILE = "/tmp/ipad-dash-todos.json"
 PUSHED_TODO_CACHE_FILE = "/tmp/ipad-dash-pushed-todos.json"
 CMD_SOCK_PATH = "/tmp/ipad-dash-cmd.sock"
 
+def detect_backlight_dir() -> str:
+    preferred = "/sys/class/backlight/backlight"
+    if os.path.isfile(os.path.join(preferred, "brightness")):
+        return preferred
+    root = "/sys/class/backlight"
+    if os.path.isdir(root):
+        for name in sorted(os.listdir(root)):
+            cand = os.path.join(root, name)
+            if os.path.isfile(os.path.join(cand, "brightness")):
+                return cand
+    return preferred
+
+
 BAT_DIR = "/sys/class/power_supply/battery"
 CHARGER_ONLINE_PATH = "/sys/class/power_supply/lightning/online"
-BL_DIR = "/sys/class/backlight/backlight"
+BL_DIR = detect_backlight_dir()
 
 WEEKDAYS_CN = ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"]
 DEFAULT_POOL_SLOTS = ("Gemini", "Claude & GPT", "Codex")
@@ -313,7 +326,7 @@ class Backend:
             or hr < int(self.config.get("night_end_hour", 7))
         )
         pct = int(self.config.get("night_brightness_pct", 20) if night else self.config.get("brightness_pct", 55))
-        pct = max(20 if night else 40, min(100, pct))
+        pct = max(20, min(100, pct))
         val = max(1, int(round(max_bl * pct / 100.0)))
         if self.last_bl_val != str(val):
             if write_text(os.path.join(BL_DIR, "brightness"), val):
@@ -657,7 +670,7 @@ class Backend:
             self.save_config()
             threading.Thread(target=self._refresh_weather_now, daemon=True).start()
         elif action == "set_brightness" and cmd_obj.get("pct") is not None:
-            pct = max(40, min(100, int(cmd_obj["pct"])))
+            pct = max(20, min(100, int(cmd_obj["pct"])))
             with self.lock:
                 self.config["brightness_pct"] = pct
             self.save_config()

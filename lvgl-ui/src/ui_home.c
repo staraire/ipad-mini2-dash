@@ -191,12 +191,22 @@ static void build_home(lv_obj_t *scr) {
         lv_obj_set_size(grp, LV_PCT(100), LV_SIZE_CONTENT);
         ui_label_themed_create(grp, pnames[i], g_f16, UI_COLOR_TEXT, 1);
         lv_obj_t *mr = ui_row_create(grp, LV_SIZE_CONTENT, 6);
-        ui_label_themed_create(mr, "5h", g_f14, UI_COLOR_MUTED, 0);
-        g_ai_p5[i] = ui_bar_create(mr, 96, 14, UI_COLOR_GREEN);
+        lv_obj_set_flex_align(mr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_t *l5 = ui_label_themed_create(mr, "5h", g_f14, UI_COLOR_MUTED, 0);
+        lv_obj_set_width(l5, 22);
+        g_ai_p5[i] = ui_bar_create(mr, 0, 14, UI_COLOR_GREEN);
+        lv_obj_set_flex_grow(g_ai_p5[i], 1);
         g_ai_p5_lbl[i] = ui_label_themed_create(mr, "--%", g_f14, UI_COLOR_TEXT, 1);
-        ui_label_themed_create(mr, "周", g_f14, UI_COLOR_MUTED, 0);
-        g_ai_pw[i] = ui_bar_create(mr, 96, 14, UI_COLOR_GREEN);
+        lv_obj_set_width(g_ai_p5_lbl[i], 42);
+        lv_obj_set_style_text_align(g_ai_p5_lbl[i], LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_t *lw = ui_label_themed_create(mr, "周", g_f14, UI_COLOR_MUTED, 0);
+        lv_obj_set_width(lw, 22);
+        lv_obj_set_style_text_align(lw, LV_TEXT_ALIGN_RIGHT, 0);
+        g_ai_pw[i] = ui_bar_create(mr, 0, 14, UI_COLOR_GREEN);
+        lv_obj_set_flex_grow(g_ai_pw[i], 1);
         g_ai_pw_lbl[i] = ui_label_themed_create(mr, "--%", g_f14, UI_COLOR_TEXT, 1);
+        lv_obj_set_width(g_ai_pw_lbl[i], 42);
+        lv_obj_set_style_text_align(g_ai_pw_lbl[i], LV_TEXT_ALIGN_RIGHT, 0);
     }
 
     ui_rule_create(ai);
@@ -253,11 +263,21 @@ static void build_home(lv_obj_t *scr) {
     lv_obj_t **dvals[6] = { &g_dev_temp, &g_dev_bat, &g_dev_mem, &g_dev_disk, &g_dev_cpu, &g_dev_up };
     for (int i = 0; i < 6; i++) {
         ui_rule_create(dv);
-        lv_obj_t *row = ui_row_create(dv, LV_SIZE_CONTENT, 6);
-        ui_label_themed_create(row, dnames[i], g_f14, UI_COLOR_MUTED, 0);
-        if (i == 2) g_dev_mem_bar = ui_bar_create(row, 62, 12, UI_COLOR_PURPLE);
-        if (i == 4) g_dev_cpu_bar = ui_bar_create(row, 62, 12, UI_COLOR_RED);
+        lv_obj_t *row = ui_row_create(dv, LV_SIZE_CONTENT, (i == 2 || i == 4) ? 8 : 6);
+        lv_obj_t *dl = ui_label_themed_create(row, dnames[i], g_f14, UI_COLOR_MUTED, 0);
+        if (i == 2 || i == 4) {
+            lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+            lv_obj_set_width(dl, 38);
+            lv_obj_t *bar = ui_bar_create(row, 0, 12, i == 2 ? UI_COLOR_PURPLE : UI_COLOR_RED);
+            lv_obj_set_flex_grow(bar, 1);
+            if (i == 2) g_dev_mem_bar = bar;
+            else g_dev_cpu_bar = bar;
+        }
         *dvals[i] = ui_label_themed_create(row, "--", g_f16, i == 0 ? UI_COLOR_GREEN : (i == 4 ? UI_COLOR_RED : UI_COLOR_TEXT), 1);
+        if (i == 2 || i == 4) {
+            lv_obj_set_width(*dvals[i], 54);
+            lv_obj_set_style_text_align(*dvals[i], LV_TEXT_ALIGN_RIGHT, 0);
+        }
     }
 }
 

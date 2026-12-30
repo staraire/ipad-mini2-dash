@@ -566,11 +566,17 @@ static void on_dr_theme(lv_event_t *e) {
     dash_send_cmd(cmd);
 }
 static void on_dr_br(lv_event_t *e) {
+    static uint32_t last_send = 0;
+    static int last_v = -1;
     int v = (int)lv_slider_get_value(lv_event_get_target(e));
     char b[48];
     snprintf(b, sizeof(b), "日间亮度：%d%%", v);
     lv_label_set_text(g_dr_br_lbl, b);
-    if (lv_event_get_code(e) == LV_EVENT_RELEASED) {
+    lv_event_code_t code = lv_event_get_code(e);
+    uint32_t now = lv_tick_get();
+    if (code == LV_EVENT_RELEASED || (code == LV_EVENT_VALUE_CHANGED && v != last_v && now - last_send >= 80u)) {
+        last_send = now;
+        last_v = v;
         snprintf(b, sizeof(b), "{\"cmd\":\"set_brightness\",\"pct\":%d}", v);
         dash_send_cmd(b);
     }
@@ -630,7 +636,7 @@ static void build_drawer(lv_obj_t *scr) {
     g_dr_slider = lv_slider_create(bs);
     ui_style_slider_apply(g_dr_slider);
     lv_obj_set_size(g_dr_slider, LV_PCT(100), 16);
-    lv_slider_set_range(g_dr_slider, 40, 100);
+    lv_slider_set_range(g_dr_slider, 20, 100);
     lv_obj_add_event_cb(g_dr_slider, on_dr_br, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_add_event_cb(g_dr_slider, on_dr_br, LV_EVENT_RELEASED, NULL);
 
