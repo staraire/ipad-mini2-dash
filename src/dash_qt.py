@@ -1394,11 +1394,16 @@ class DashboardWindow(QWidget):
             "calendar": self.calendar_overlay,
         }
 
+    def _hide_overlays(self):
+        for ov in self._overlay_map().values():
+            ov.hide()
+        self.active_overlay = None
+
     def open_overlay(self, name: str):
         ov = self._overlay_map().get(name)
         if not ov:
             return
-        self.close_overlay(show_home=False)
+        self._hide_overlays()
         self.home_page.hide()
         self.active_overlay = name
         ov.setGeometry(0, 0, self.width(), self.height())
@@ -1415,11 +1420,9 @@ class DashboardWindow(QWidget):
         elif name == "calendar":
             self._cal_go_today()
 
-    def close_overlay(self, show_home: bool = True):
-        for ov in self._overlay_map().values():
-            ov.hide()
-        self.active_overlay = None
-        if show_home and hasattr(self, "home_page"):
+    def close_overlay(self, *_args):
+        self._hide_overlays()
+        if hasattr(self, "home_page"):
             self.home_page.show()
             self.update()
 
