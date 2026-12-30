@@ -188,6 +188,7 @@ QPushButton:pressed {{ border-color: {t.sky}; background: {t.track}; }}
 QFrame#Drawer {{ background: {t.bg}; border-left: 2px solid {t.border}; }}
 #Backdrop {{ background: rgba(0, 0, 0, 145); }}
 QScrollArea, QScrollArea > QWidget > QWidget {{ background: transparent; border: none; }}
+QScrollArea#TodoScroll, QWidget#TodoViewport, QWidget#TodoContent {{ background-color: {t.bg}; border: none; }}
 QScrollBar:vertical {{ background: transparent; width: 10px; }}
 QScrollBar::handle:vertical {{ background: {t.track}; border-radius: 5px; min-height: 40px; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0px; }}

@@ -42,6 +42,7 @@ from PyQt6.QtWidgets import (
     QAbstractButton,
     QApplication,
     QFrame,
+    QGraphicsItem,
     QGraphicsScene,
     QGraphicsView,
     QGridLayout,
@@ -50,6 +51,7 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QScroller,
+    QScrollerProperties,
     QSizePolicy,
     QSlider,
     QVBoxLayout,
@@ -516,8 +518,24 @@ class WakeEventFilter(QObject):
         return False
 
 
+class TodoContent(Themed, QWidget):
+    """Opaque scroll content surface to avoid redundant alpha compositing during drags."""
+
+    def __init__(self, theme, parent=None):
+        super().__init__(parent)
+        self.theme = theme
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, True)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.fillRect(event.rect(), QColor(self.theme.bg))
+        p.end()
+
+
 class DashboardWindow(QWidget):
     theme_changed = pyqtSignal(object)
+    navigation_started = pyqtSignal()
+    navigation_finished = pyqtSignal()
 
     def __init__(self):
         super().__init__()
@@ -541,6 +559,8 @@ class DashboardWindow(QWidget):
         self.screen_is_off = False
         self.drawer_open = False
         self.active_overlay = None
+        self._closing_overlay = False
+        self._todo_render_pending = False
         self.ai_period = "today"
         self.ai_online = None
         self.last_ip_check = 0.0
@@ -1090,10 +1110,28 @@ class DashboardWindow(QWidget):
         self.todo_notice_timer.timeout.connect(self.todo_notice.hide)
 
         self.todo_scroll = QScrollArea()
+        self.todo_scroll.setObjectName("TodoScroll")
+        self.todo_scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.todo_scroll.setWidgetResizable(True)
         self.todo_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        QScroller.grabGesture(self.todo_scroll.viewport(), QScroller.ScrollerGestureType.LeftMouseButtonGesture)
-        inner = QWidget()
+        vp = self.todo_scroll.viewport()
+        vp.setObjectName("TodoViewport")
+        QScroller.grabGesture(vp, QScroller.ScrollerGestureType.LeftMouseButtonGesture)
+        self.todo_scroller = QScroller.scroller(vp)
+        sprops = self.todo_scroller.scrollerProperties()
+        _M = QScrollerProperties.ScrollMetric
+        _O = QScrollerProperties.OvershootPolicy
+        _F = QScrollerProperties.FrameRates
+        sprops.setScrollMetric(_M.FrameRate, _F.Fps30)
+        sprops.setScrollMetric(_M.HorizontalOvershootPolicy, _O.OvershootAlwaysOff)
+        sprops.setScrollMetric(_M.VerticalOvershootPolicy, _O.OvershootAlwaysOff)
+        sprops.setScrollMetric(_M.DragStartDistance, 0.0025)
+        sprops.setScrollMetric(_M.MousePressEventDelay, 0.12)
+        self.todo_scroller.setScrollerProperties(sprops)
+        self.todo_scroller.stateChanged.connect(self._on_todo_scroll_state_changed)
+        inner = TodoContent(self.theme)
+        inner.setObjectName("TodoContent")
+        self.todo_content = inner
         self.todo_list_layout = QVBoxLayout(inner)
         self.todo_list_layout.setContentsMargins(0, 0, 12, 0)
         self.todo_list_layout.setSpacing(16)
@@ -1394,7 +1432,18 @@ class DashboardWindow(QWidget):
             "calendar": self.calendar_overlay,
         }
 
+    def _stop_todo_scroller(self):
+        sc = getattr(self, "todo_scroller", None)
+        if sc is not None and sc.state() != QScroller.State.Inactive:
+            sc.stop()
+
+    def _on_todo_scroll_state_changed(self, state):
+        if state == QScroller.State.Inactive and self._todo_render_pending and self.active_overlay == "todo":
+            self._todo_render_pending = False
+            self._render_todo_overlay()
+
     def _hide_overlays(self):
+        self._stop_todo_scroller()
         for ov in self._overlay_map().values():
             ov.hide()
         self.active_overlay = None
@@ -1403,28 +1452,51 @@ class DashboardWindow(QWidget):
         ov = self._overlay_map().get(name)
         if not ov:
             return
-        self._hide_overlays()
-        self.home_page.hide()
-        self.active_overlay = name
-        ov.setGeometry(0, 0, self.width(), self.height())
-        ov.show()
-        ov.raise_()
-        if name == "ai":
-            self._render_ai_overlay()
-        elif name == "weather":
-            self._render_weather_overlay()
-        elif name == "device":
-            self._render_device_overlay()
-        elif name == "todo":
-            self._render_todo_overlay()
-        elif name == "calendar":
-            self._cal_go_today()
+        self.navigation_started.emit()
+        self.setUpdatesEnabled(False)
+        try:
+            self._hide_overlays()
+            self.home_page.hide()
+            self.active_overlay = name
+            ov.setGeometry(0, 0, self.width(), self.height())
+            ov.show()
+            ov.raise_()
+            if name == "ai":
+                self._render_ai_overlay()
+            elif name == "weather":
+                self._render_weather_overlay()
+            elif name == "device":
+                self._render_device_overlay()
+            elif name == "todo":
+                self._render_todo_overlay()
+            elif name == "calendar":
+                self._cal_go_today()
+        finally:
+            self.setUpdatesEnabled(True)
+        self.navigation_finished.emit()
 
     def close_overlay(self, *_args):
-        self._hide_overlays()
-        if hasattr(self, "home_page"):
-            self.home_page.show()
-            self.update()
+        if self.active_overlay is None or self._closing_overlay:
+            return
+        self._closing_overlay = True
+        self._stop_todo_scroller()
+        QTimer.singleShot(0, self._finish_close_overlay)
+
+    def _finish_close_overlay(self):
+        try:
+            self.navigation_started.emit()
+            self.setUpdatesEnabled(False)
+            try:
+                self._hide_overlays()
+                if hasattr(self, "home_page"):
+                    self.home_page.show()
+                self.update_clock(force=True)
+                self.update_stats(force=True)
+            finally:
+                self.setUpdatesEnabled(True)
+            self.navigation_finished.emit()
+        finally:
+            self._closing_overlay = False
 
     # ------------------------------------------------------------------
     # Settings Drawer
@@ -2029,11 +2101,17 @@ class DashboardWindow(QWidget):
             title.setText(title.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, max(80, width)))
 
     def _select_todo_filter(self, key):
+        self._stop_todo_scroller()
+        self._todo_render_pending = False
         self.todo_filter = key
         self.todo_scroll.verticalScrollBar().setValue(0)
         self._render_todo_overlay()
 
     def _render_todo_overlay(self):
+        sc = getattr(self, "todo_scroller", None)
+        if sc is not None and sc.state() != QScroller.State.Inactive:
+            self._todo_render_pending = True
+            return
         self._todo_pill(self.todo_ov_pill)
         for key, btn in self.todo_tabs.items():
             object_name = "TabBtnActive" if key == self.todo_filter else "TabBtn"
@@ -2273,7 +2351,9 @@ class DashboardWindow(QWidget):
     # ------------------------------------------------------------------
     # Periodic updates
     # ------------------------------------------------------------------
-    def update_clock(self):
+    def update_clock(self, force=False):
+        if self.active_overlay is not None and not force:
+            return
         tz = timezone(timedelta(hours=self._tz_offset()))
         now = datetime.now(tz)
         hh_s, mm_s, ss_s = now.strftime("%H"), now.strftime("%M"), now.strftime("%S")
@@ -2330,7 +2410,7 @@ class DashboardWindow(QWidget):
         except OSError:
             pass
 
-    def update_stats(self):
+    def update_stats(self, force=False):
         self._write_heartbeat()
         self.sampler.tick()
         bat_cap, bat_status, bat_temp, _, _, _, bat_online = get_battery_info()
@@ -2342,24 +2422,27 @@ class DashboardWindow(QWidget):
         if now_m - self.last_ip_check >= 15.0:
             self.last_ip_check = now_m
             self.ip_str = get_wifi_ip()
-            self.ip_label.setText(self.ip_str)
+            if self.active_overlay is None or force:
+                self.ip_label.setText(self.ip_str)
             self.apply_backlight()
 
-        self.bat_widget.set_state(bat_cap, bat_status, bat_online)
-        self.stat_labels["temp"].setText(bat_temp)
-        self.stat_labels["bat"].setText(f"{bat_cap}%")
-        self.stat_labels["mem"].setText(f"{ram_used}M")
-        self.stat_labels["disk"].setText(free_str)
-        self.stat_labels["up"].setText(up_str)
-        self.stat_labels["cpu"].setText(f"{self.sampler.cpu_pct}%")
-        self.stat_bars["cpu"].set_percent(self.sampler.cpu_pct)
-        self.stat_bars["mem"].set_percent(ram_pct)
+        if self.active_overlay is None or force:
+            self.bat_widget.set_state(bat_cap, bat_status, bat_online)
+            self.stat_labels["temp"].setText(bat_temp)
+            self.stat_labels["bat"].setText(f"{bat_cap}%")
+            self.stat_labels["mem"].setText(f"{ram_used}M")
+            self.stat_labels["disk"].setText(free_str)
+            self.stat_labels["up"].setText(up_str)
+            self.stat_labels["cpu"].setText(f"{self.sampler.cpu_pct}%")
+            self.stat_bars["cpu"].set_percent(self.sampler.cpu_pct)
+            self.stat_bars["mem"].set_percent(ram_pct)
 
         if self.active_overlay == "device":
             self._render_device_overlay()
         # Avoid rebuilding the chart and tools on every sample.
         if self._ai_is_online() != self.ai_online:
-            self._render_ai_card()
+            if self.active_overlay is None or force:
+                self._render_ai_card()
             if self.active_overlay == "ai":
                 self._render_ai_overlay()
 
@@ -2377,16 +2460,36 @@ class DashboardHost(QGraphicsView):
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         scene = QGraphicsScene(0, 0, 2048, 1536, self)
-        scene.addWidget(widget)
+        self.proxy = scene.addWidget(widget)
+        self.proxy.setFlag(QGraphicsItem.GraphicsItemFlag.ItemUsesExtendedStyleOption, True)
         self.setScene(scene)
         self.setSceneRect(0, 0, 2048, 1536)
+        self._navigation_paint = False
+        self._previous_update_mode = self.viewportUpdateMode()
+        widget.navigation_started.connect(self.begin_navigation)
+        widget.navigation_finished.connect(self.finish_navigation)
         widget.theme_changed.connect(self.apply_theme)
         self.apply_theme(widget.theme)
+
+    def begin_navigation(self):
+        if not self._navigation_paint:
+            self._previous_update_mode = self.viewportUpdateMode()
+        self._navigation_paint = True
+        self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.FullViewportUpdate)
+
+    def finish_navigation(self):
+        self.viewport().update()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self._navigation_paint and event.region().contains(self.viewport().rect()):
+            self._navigation_paint = False
+            self.setViewportUpdateMode(self._previous_update_mode)
 
     def apply_theme(self, theme):
         self.setRenderHint(
             QPainter.RenderHint.SmoothPixmapTransform,
-            get_style(theme).smooth_pixmap_transform(),
+            DESKTOP_MODE and get_style(theme).smooth_pixmap_transform(),
         )
         self.setBackgroundBrush(QColor(theme.bg))
         self.scene().setBackgroundBrush(QColor(theme.bg))
@@ -2398,6 +2501,10 @@ class RotatedHost(DashboardHost):
 
     def __init__(self, widget):
         super().__init__(widget)
+        self.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        self.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
+        self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.MinimalViewportUpdate)
+        self._previous_update_mode = self.viewportUpdateMode()
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint)
         self.setViewportMargins(0, 0, 0, 0)
         self.setCursor(Qt.CursorShape.BlankCursor)

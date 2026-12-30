@@ -3,6 +3,8 @@
 NOTE: Keep this module free of top-level PyQt6 imports so Windows host tools
 (which import dash_modules.theme without PyQt6) continue to work cleanly.
 """
+from functools import lru_cache
+
 from .theme import hex_rgba, quota_role
 
 THEME_STYLES = {}
@@ -512,8 +514,30 @@ QSlider::handle:horizontal {
         except Exception:
             return None
 
+    @staticmethod
+    @lru_cache(maxsize=12)
+    def _cached_panel(w: int, h: int, thick: bool):
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtGui import QPainter, QPixmap
+
+        pix = QPixmap(w, h)
+        pix.fill(Qt.GlobalColor.transparent)
+        p = QPainter(pix)
+        try:
+            StardewStyle._paint_panel_9slice(p, w, h, thick=thick)
+        finally:
+            p.end()
+        return pix
+
     def paint_card(self, widget, p, theme, *, code="", header_band=False, footer_band=0) -> bool:
-        self._paint_panel_9slice(p, int(widget.width()), int(widget.height()), thick=bool(code))
+        w, h = int(widget.width()), int(widget.height())
+        if w <= 0 or h <= 0:
+            return True
+        if w * h <= 800_000:
+            pix = self._cached_panel(w, h, bool(code))
+            p.drawPixmap(0, 0, pix)
+        else:
+            self._paint_panel_9slice(p, w, h, thick=bool(code))
         return True
 
     def paint_topbar(self, widget, p, theme) -> bool:
