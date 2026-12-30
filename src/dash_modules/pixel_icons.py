@@ -239,34 +239,37 @@ def _pixmap(key: str, size: int) -> QPixmap:
 
 
 _CHECK_OFF = (
-    "bbbbbbbbb",
-    "bsssssssb",
-    "bsffffffb",
-    "bsffffffb",
-    "bsffffffb",
-    "bsffffffb",
-    "bsffffffb",
-    "bsffffffb",
-    "bbbbbbbbb",
+    "ooooooooo",
+    "obbbbbbb.",
+    "obssssss.",
+    "obsffffb.",
+    "obsffffb.",
+    "obsffffb.",
+    "obsffffb.",
+    "obbbbbbb.",
+    "ooooooooo",
 )
 
 _CHECK_ON = (
-    "bbbbbbbbb",
-    "bsssssssb",
-    "bsfffffgb",
-    "bsffffggb",
-    "bsgffggfb",
-    "bsggggffb",
-    "bsffggffb",
-    "bsffffffb",
-    "bbbbbbbbb",
+    "ooooooooo",
+    "obbbbbbb.",
+    "obGsssGd.",
+    "obdGGdGb.",
+    "obsdGGdb.",
+    "obdGGdGb.",
+    "obGfffGd.",
+    "obbbbbbb.",
+    "ooooooooo",
 )
 
 _CHECK_PAL = {
-    "b": "#713713",
-    "s": "#C18A43",
-    "f": "#FFEBB1",
-    "g": "#388638",
+    "o": "#683700",
+    "b": "#FA9404",
+    "s": "#B86B2B",
+    "f": "#F7C67A",
+    "G": "#36C836",
+    "d": "#1D7A1D",
+    ".": "#B35000",
 }
 
 
@@ -471,6 +474,32 @@ _DIGITS = {
         "...",
         "...",
     ),
+    ".": (
+        "...",
+        "...",
+        "...",
+        "...",
+        "...",
+        "...",
+        "...",
+        "...",
+        "...",
+        "##.",
+        "##.",
+    ),
+    "C": (
+        ".######.",
+        "########",
+        "###..###",
+        "##......",
+        "##......",
+        "##......",
+        "##......",
+        "##......",
+        "###..###",
+        "########",
+        ".######.",
+    ),
 }
 
 
@@ -506,7 +535,7 @@ def _digit_cached(text: str, scale: int, fg: str, shadow: str) -> QPixmap:
     ))
 
 
-def stardew_digit_pixmap(text: str, scale: int = 12, fg: str = "#3A1708", shadow: str = "#D48E28") -> QPixmap:
+def stardew_digit_pixmap(text: str, scale: int = 12, fg: str = "#3B1701", shadow: str = "#C37948") -> QPixmap:
     return QPixmap(_digit_cached(str(text), int(scale), fg, shadow))
 
 

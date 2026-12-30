@@ -95,7 +95,9 @@ from dash_modules.widgets import (
     SparklineWidget,
     StackedBarWidget,
     StyledCard,
+    StyledRule,
     StyledSubCard,
+    StyledTopBar,
     Themed,
     ToggleSwitch,
 )
@@ -304,7 +306,7 @@ def make_label(text, size=28, tone="text", *, bold=False, mono=False, center=Fal
     if bold:
         style += "font-weight: 700;"
     if mono:
-        style += f"font-family: {FONT_MONO};"
+        widget.setProperty("mono", "true")
     widget.setStyleSheet(style)
     if center:
         widget.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -312,10 +314,7 @@ def make_label(text, size=28, tone="text", *, bold=False, mono=False, center=Fal
 
 
 def rule():
-    line = QFrame()
-    line.setObjectName("Rule")
-    line.setFixedHeight(2)
-    return line
+    return StyledRule()
 
 
 def card_layout(card):
@@ -752,10 +751,9 @@ class DashboardWindow(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(28, 28, 28, 28)
         root.setSpacing(20)
-        top_bar = QFrame()
-        top_bar.setObjectName("TopBar")
+        top_bar = StyledTopBar("TopBar")
         top = QHBoxLayout(top_bar)
-        top.setContentsMargins(16, 10, 16, 10)
+        top.setContentsMargins(20, 14, 20, 14)
         top.setSpacing(18)
         self.moss_lens = MossLensWidget()
         top.addWidget(self.moss_lens, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -782,8 +780,8 @@ class DashboardWindow(QWidget):
 
         # Span widths include internal gutters. Fix them so long data can't move a column.
         for cards, height in (
-            (((self._clock_card(), 6), (self._weather_card(), 6)), 636),
-            (((self._ai_card(), 5), (self._todo_card(), 4), (self._device_card(), 3)), 728),
+            (((self._clock_card(), 6), (self._weather_card(), 6)), 624),
+            (((self._ai_card(), 5), (self._todo_card(), 4), (self._device_card(), 3)), 712),
         ):
             row = QHBoxLayout()
             row.setSpacing(20)
@@ -1134,8 +1132,7 @@ class DashboardWindow(QWidget):
         fc_row.setSpacing(20)
         self.wx_fc_cards = []
         for _ in range(5):
-            fc = QFrame()
-            fc.setObjectName("SubCard")
+            fc = StyledSubCard()
             fl = QVBoxLayout(fc)
             fl.setContentsMargins(24, 26, 24, 26)
             fl.setSpacing(14)
@@ -1303,8 +1300,7 @@ class DashboardWindow(QWidget):
         self.ai_overlay = ov
 
     def _make_kv_chip(self, title: str, val: str, color: str):
-        box = QFrame()
-        box.setObjectName("SubCard")
+        box = StyledSubCard()
         bl = QVBoxLayout(box)
         bl.setContentsMargins(24, 14, 24, 14)
         bl.setSpacing(4)
@@ -1741,7 +1737,8 @@ class DashboardWindow(QWidget):
             status += f" · {d['updated_hhmm']}"
         set_pill_style(self.wx_ov_pill, status, self.wx_pill.objectName())
         weather_icon(self.wx_ov_icon, d, self.theme, 120)
-        self.wx_ov_temp.setText(self.wx_temp_lbl.text() + "C")
+        temp = d.get("temp")
+        self.wx_ov_temp.setText(f"{temp}°C" if temp is not None else "--°C")
         self.wx_ov_desc.setText(self.wx_desc_lbl.text())
         self.wx_ov_meta.setText(self.wx_meta_lbl.text())
         self.wx_ov_sun.setText(f"{self.sunrise_lbl.text()} · {self.sunset_lbl.text()}")
@@ -2060,12 +2057,18 @@ class DashboardWindow(QWidget):
 
     def _todo_detail_row(self, item):
         card = StyledCard("Card")
+        card.apply_theme(self.theme)
         layout = card_layout(card)
         header = QHBoxLayout()
         header.setSpacing(20)
         is_project = item["kind"] == "project"
+        st = get_style(self.theme)
         if item["kind"] == "journal" and not item["readonly"]:
-            btn = QPushButton("☐")
+            cb_pix = st.checkbox_pixmap(False, 40)
+            btn = QPushButton("" if cb_pix is not None else "☐")
+            if cb_pix is not None:
+                btn.setIcon(QIcon(cb_pix))
+                btn.setIconSize(QSize(40, 40))
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             btn.setFixedSize(88, 76)
             btn.setAccessibleName(f"完成 {item['title']}")
@@ -2073,7 +2076,11 @@ class DashboardWindow(QWidget):
             self.todo_complete_buttons.append(btn)
             header.addWidget(btn)
         elif not is_project:
-            header.addWidget(make_label("☑" if item["done"] else "☐", 38, "muted"))
+            cb_pix = st.checkbox_pixmap(bool(item["done"]), 36)
+            lbl_cb = make_label("" if cb_pix is not None else ("☑" if item["done"] else "☐"), 38, "muted")
+            if cb_pix is not None:
+                lbl_cb.setPixmap(cb_pix)
+            header.addWidget(lbl_cb)
         title = make_label(item["title"], 34, bold=True)
         title.setWordWrap(True)
         header.addWidget(title, 1)
@@ -2087,12 +2094,27 @@ class DashboardWindow(QWidget):
         header.addWidget(badge, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addLayout(header)
         if is_project and item["subtasks"]:
-            layout.addWidget(rule())
+            div = rule()
+            div.apply_theme(self.theme)
+            layout.addWidget(div)
             for subtask in item["subtasks"]:
                 check, tone = ("☑", "muted") if subtask["done"] else ("☐", "text")
-                label = make_label(f"{check}  {subtask['title']}", 28, tone)
-                label.setWordWrap(True)
-                layout.addWidget(label)
+                cb_pix = st.checkbox_pixmap(bool(subtask["done"]), 28)
+                if cb_pix is not None:
+                    srow = QHBoxLayout()
+                    srow.setSpacing(12)
+                    ic = QLabel()
+                    ic.setPixmap(cb_pix)
+                    ic.setFixedSize(28, 28)
+                    slbl = make_label(subtask["title"], 28, tone)
+                    slbl.setWordWrap(True)
+                    srow.addWidget(ic, 0, Qt.AlignmentFlag.AlignTop)
+                    srow.addWidget(slbl, 1)
+                    layout.addLayout(srow)
+                else:
+                    label = make_label(f"{check}  {subtask['title']}", 28, tone)
+                    label.setWordWrap(True)
+                    layout.addWidget(label)
         return card
 
     # ------------------------------------------------------------------
@@ -2346,6 +2368,10 @@ class DashboardHost(QGraphicsView):
         self.apply_theme(widget.theme)
 
     def apply_theme(self, theme):
+        self.setRenderHint(
+            QPainter.RenderHint.SmoothPixmapTransform,
+            get_style(theme).smooth_pixmap_transform(),
+        )
         self.setBackgroundBrush(QColor(theme.bg))
         self.scene().setBackgroundBrush(QColor(theme.bg))
         self.viewport().update()

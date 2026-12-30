@@ -111,11 +111,24 @@ class CalendarDayCell(QWidget):
             border_c = border_ov
         if bw_ov is not None:
             border_w = bw_ov
-        p.setBrush(bg)
-        p.setPen(QPen(border_c, border_w))
         if rad == 0.0:
-            p.drawRect(r)
+            p.setPen(Qt.PenStyle.NoPen)
+            w_i, h_i = int(self.width()), int(self.height())
+            p.fillRect(0, 0, w_i, h_i, bg)
+            if self.is_selected:
+                p.fillRect(0, 0, w_i, 4, border_c)
+                p.fillRect(0, h_i - 4, w_i, 4, border_c)
+                p.fillRect(0, 0, 4, h_i, border_c)
+                p.fillRect(w_i - 4, 0, 4, h_i, border_c)
+            else:
+                p.fillRect(0, 0, w_i, 4, border_c)
+                p.fillRect(0, 0, 4, h_i, border_c)
+                hi_c = QColor("#FFE5A6") if self.in_month else QColor("#F5CB80")
+                p.fillRect(0, h_i - 4, w_i, 4, hi_c)
+                p.fillRect(w_i - 4, 0, 4, h_i, hi_c)
         else:
+            p.setBrush(bg)
+            p.setPen(QPen(border_c, border_w))
             p.drawRoundedRect(r, rad, rad)
 
         # Solar day number color
@@ -129,7 +142,7 @@ class CalendarDayCell(QWidget):
         else:
             num_color = QColor(t.text)
 
-        fn = QFont("DejaVu Serif" if rad == 0.0 else "DejaVu Sans Mono")
+        fn = QFont("WenQuanYi Zen Hei" if not get_style(t).use_mono_font() else "DejaVu Sans Mono")
         fn.setPixelSize(52)
         fn.setBold(True)
         p.setFont(fn)
@@ -221,11 +234,11 @@ class CalendarOverlay(QFrame):
     def _mk_lbl(self, text: str, size: int, tone: str = "text", bold: bool = False, mono: bool = False, center: bool = False):
         lbl = QLabel(text)
         lbl.setProperty("tone", tone)
+        if mono:
+            lbl.setProperty("mono", "true")
         font = lbl.font()
         font.setPixelSize(size)
         font.setBold(bold)
-        if mono:
-            font.setFamily("DejaVu Sans Mono")
         lbl.setFont(font)
         if center:
             lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)

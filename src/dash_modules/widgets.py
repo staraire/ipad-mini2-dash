@@ -76,6 +76,42 @@ class ClickableCard(StyledCard):
         super().mouseReleaseEvent(event)
 
 
+class StyledTopBar(Themed, QFrame):
+    """Top bar delegating optional custom HUD panel chrome to ThemeStyle."""
+
+    def __init__(self, object_name: str = "TopBar", parent=None):
+        super().__init__(parent)
+        self.setObjectName(object_name)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        handled = get_style(self.theme).paint_topbar(self, p, self.theme)
+        p.end()
+        if not handled:
+            super().paintEvent(event)
+
+
+class StyledRule(Themed, QFrame):
+    """Horizontal section divider delegating height and painting to ThemeStyle."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("Rule")
+        self.setFixedHeight(2)
+
+    def apply_theme(self, theme):
+        self.theme = theme
+        self.setFixedHeight(get_style(theme).rule_height())
+        self.update()
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        handled = get_style(self.theme).paint_rule(self, p, self.theme)
+        p.end()
+        if not handled:
+            super().paintEvent(event)
+
+
 class StyledSubCard(Themed, QFrame):
     """Inner tile card delegating optional custom frame painting to ThemeStyle."""
 
@@ -190,12 +226,13 @@ class RingGauge(Themed, QWidget):
             p.setPen(val_pen)
             p.drawArc(rect, 90 * 16, -int(360 * 16 * (self.value / 100.0)))
 
+        use_mono = get_style(self.theme).use_mono_font()
         p.setPen(QColor(self.theme.text))
-        p.setFont(pixel_font(42, True, True))
+        p.setFont(pixel_font(42, True, use_mono))
         p.drawText(QRectF(x, y + side * 0.24, side, side * 0.34), Qt.AlignmentFlag.AlignCenter, f"{self.value}%")
 
         p.setPen(QColor(self.theme.muted))
-        p.setFont(pixel_font(28, True, True))
+        p.setFont(pixel_font(28, True, use_mono))
         p.drawText(QRectF(x, y + side * 0.56, side, side * 0.2), Qt.AlignmentFlag.AlignCenter, self.label)
 
 
@@ -369,7 +406,7 @@ class MiniBarChartWidget(Themed, QWidget):
         if n >= 5:
             idxs.add(n // 2)
         p.setPen(QColor(self.theme.dim))
-        p.setFont(pixel_font(28, mono=True))
+        p.setFont(pixel_font(28, mono=get_style(self.theme).use_mono_font()))
         for i in sorted(idxs):
             lbl = self.items[i][0]
             cx = i * slot_w + slot_w / 2.0
@@ -391,6 +428,9 @@ class ToggleSwitch(Themed, QCheckBox):
 
     def paintEvent(self, event):
         p = QPainter(self)
+        if get_style(self.theme).paint_toggle(self, p, self.theme, self.isChecked()):
+            p.end()
+            return
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w, h = self.width(), self.height()
         bg = QColor(self.theme.sky) if self.isChecked() else QColor(self.theme.track)

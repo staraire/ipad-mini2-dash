@@ -81,8 +81,26 @@ class ThemeStyle:
     def paint_card(self, widget, painter, theme, *, code="", header_band=False, footer_band=0) -> bool:
         return False
 
+    def paint_topbar(self, widget, painter, theme) -> bool:
+        return False
+
     def paint_subcard(self, widget, painter, theme) -> bool:
         return False
+
+    def paint_rule(self, widget, painter, theme) -> bool:
+        return False
+
+    def rule_height(self) -> int:
+        return 2
+
+    def paint_toggle(self, widget, painter, theme, checked: bool) -> bool:
+        return False
+
+    def use_mono_font(self) -> bool:
+        return True
+
+    def smooth_pixmap_transform(self) -> bool:
+        return True
 
     def paint_holiday_banner(self, widget, painter, theme) -> None:
         return
@@ -296,7 +314,7 @@ class UegStyle(ThemeStyle):
 
 
 class StardewStyle(ThemeStyle):
-    """Stardew Valley chunky 16-bit pixel-art wood & golden parchment style (4px virtual grid)."""
+    """Authentic 16-bit Stardew Valley UI chrome (4px virtual pixel grid)."""
 
     name = "stardew"
 
@@ -314,58 +332,138 @@ class StardewStyle(ThemeStyle):
                 p.fillRect(x + inset, y + h - row - step, w - inset * 2, step, color)
                 row += step
 
+    @classmethod
+    def _paint_panel_9slice(cls, p, w: int, h: int):
+        """Clean Stardew menu panel: 16px orange-gold 9-slice border + apricot-gold gradient."""
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtGui import QColor, QLinearGradient
+
+        p.save()
+        p.setRenderHint(p.RenderHint.Antialiasing, False)
+        p.setPen(Qt.PenStyle.NoPen)
+
+        # 0-4px: outer dark brown outline (#683700)
+        cls._fill_stepped(p, 0, 0, w, h, 8, QColor("#683700"))
+        # 4-8px: bright orange-gold outer bevel (#FA9404)
+        cls._fill_stepped(p, 4, 4, w - 8, h - 8, 4, QColor("#FA9404"))
+        # 8-12px: deep burnt-orange inner ridge (#B35000)
+        cls._fill_stepped(p, 8, 8, w - 16, h - 16, 4, QColor("#B35000"))
+        # 12-16px: warm tan-apricot inner transition (#DC9C6C)
+        p.fillRect(12, 12, w - 24, h - 24, QColor("#DC9C6C"))
+
+        # 16px+: clean vertical apricot-gold gradient (boosted slightly for cool 63% sRGB LCD)
+        ix, iy, iw, ih = 16, 16, max(0, w - 32), max(0, h - 32)
+        grad = QLinearGradient(0, iy, 0, iy + ih)
+        grad.setColorAt(0.0, QColor("#FFD47E"))
+        grad.setColorAt(0.5, QColor("#F8C479"))
+        grad.setColorAt(1.0, QColor("#EEAB5E"))
+        p.fillRect(ix, iy, iw, ih, grad)
+        p.restore()
+
+    def use_mono_font(self) -> bool:
+        return False
+
+    def smooth_pixmap_transform(self) -> bool:
+        return False
+
+    def rule_height(self) -> int:
+        return 8
+
     def qss_spec(self, theme) -> dict:
-        t = theme
+        font_sans = '"WenQuanYi Zen Hei", "Microsoft YaHei UI", "DejaVu Sans", sans-serif'
         extra = """
 QFrame#TopBar QLabel#BadgePill {
-    background: #543018; color: #F8DFB0; border: 4px solid #331808;
+    background: #DB7B03; color: #3B1701; border: 4px solid #683700;
     border-radius: 0px; padding: 4px 16px; font-size: 24px; font-weight: 700;
 }
-QFrame#TopBar QLabel[tone="muted"] { color: #F3DAB0; }
+QFrame#TopBar QLabel[tone="muted"] { color: #3B1701; font-weight: 700; }
 QFrame#TopBar QPushButton {
-    background: #C8742B; color: #FFF4DA; border-radius: 0px;
-    border-top: 4px solid #FFC16B; border-left: 4px solid #FFC16B;
-    border-bottom: 8px solid #78330F; border-right: 4px solid #48200F;
-    padding-top: 0px; padding-bottom: 0px;
+    background: #DB7B03; color: #3B1701; border-radius: 0px;
+    border-top: 4px solid #F4A807; border-left: 4px solid #F4A807;
+    border-bottom: 4px solid #B34D03; border-right: 4px solid #683700;
+    padding-top: 0px; padding-bottom: 0px; font-weight: 700;
 }
 QFrame#TopBar QPushButton:pressed {
-    background: #A85B1E;
-    border-top: 4px solid #48200F; border-left: 4px solid #48200F;
-    border-bottom: 4px solid #FFC16B; border-right: 4px solid #FFC16B;
+    background: #C26602;
+    border-top: 4px solid #622A1B; border-left: 4px solid #622A1B;
+    border-bottom: 4px solid #F4A807; border-right: 4px solid #F4A807;
     padding-top: 4px;
 }
-QFrame#Rule { background: #CC9144; border: none; min-height: 4px; max-height: 4px; }
-QLabel#PillOnline { background: #2E7D32; color: #FFF8E7; border: 4px solid #1B4D1E; border-radius: 0px; padding: 4px 16px; font-size: 24px; font-weight: 700; }
-QLabel#PillReserved { background: #F2B84A; color: #3A1708; border: 4px solid #713713; border-radius: 0px; padding: 6px 16px; min-width: 72px; font-size: 24px; font-weight: 700; }
-QLabel#PillCached { background: #EFA52A; color: #3A1708; border: 4px solid #713713; border-radius: 0px; padding: 6px 16px; min-width: 72px; font-size: 24px; font-weight: 700; }
-QLabel#BadgePill { background: #C95B22; color: #FFF8E7; border: 4px solid #6B2A0A; border-radius: 0px; padding: 6px 16px; min-width: 72px; font-size: 24px; font-weight: 700; }
-QLabel#Weekday { background: #E5A24C; color: #3A1708; border: 4px solid #5E2E10; border-radius: 0px; padding: 4px 18px; font-size: 32px; font-weight: 700; }
-QLabel#HolidayUrgent, QLabel#HolidayToday, QLabel#HolidayNormal { background: transparent; border: none; color: #3A1708; padding: 8px 36px; font-size: 30px; font-weight: 700; }
+QPushButton#ActionBtn, QPushButton#BackBtn, QPushButton#DoneBtn,
+QPushButton#SleepBtn, QPushButton#GearBtn, QPushButton#CityBtn, QPushButton#Swatch {
+    background: #DB7B03; color: #3B1701; border-radius: 0px;
+    border-top: 4px solid #F4A807; border-left: 4px solid #F4A807;
+    border-bottom: 4px solid #B34D03; border-right: 4px solid #683700;
+    font-weight: 700;
+}
+QPushButton#CityBtnActive, QPushButton#SwatchActive {
+    background: #FFD686; color: #3B1701; border-radius: 0px;
+    border: 4px solid #B83818; font-weight: 700;
+}
+QPushButton#TabBtn {
+    background: #C48448; color: #3B1701; border-radius: 0px;
+    border-top: 4px solid #E5A456; border-left: 4px solid #E5A456;
+    border-bottom: 4px solid #683700; border-right: 4px solid #683700;
+    font-weight: 700;
+}
+QPushButton#TabBtnActive {
+    background: #FFD686; color: #3B1701; border-radius: 0px;
+    border-top: 4px solid #FA9404; border-left: 4px solid #FA9404;
+    border-right: 4px solid #B35000; border-bottom: 4px solid #FFD686;
+    font-weight: 700;
+}
+QPushButton:pressed {
+    background: #C26602;
+    border-top: 4px solid #622A1B; border-left: 4px solid #622A1B;
+    border-bottom: 4px solid #F4A807; border-right: 4px solid #F4A807;
+}
+QFrame#Rule { background: transparent; border: none; min-height: 8px; max-height: 8px; }
+QLabel#PillOnline { background: #36A836; color: #FFF8E7; border: 4px solid #1D5E1D; border-radius: 0px; padding: 4px 16px; font-size: 24px; font-weight: 700; }
+QLabel#PillOffline { background: #B88652; color: #3B1701; border: 4px solid #683700; border-radius: 0px; padding: 4px 16px; font-size: 24px; font-weight: 700; }
+QLabel#PillReserved { background: #F7C67A; color: #3B1701; border: 4px solid #683700; border-radius: 0px; padding: 6px 16px; min-width: 72px; font-size: 24px; font-weight: 700; }
+QLabel#PillCached { background: #F4A807; color: #3B1701; border: 4px solid #683700; border-radius: 0px; padding: 6px 16px; min-width: 72px; font-size: 24px; font-weight: 700; }
+QLabel#BadgePill { background: #DB7B03; color: #3B1701; border: 4px solid #683700; border-radius: 0px; padding: 6px 16px; min-width: 72px; font-size: 24px; font-weight: 700; }
+QLabel#Weekday { background: #F7C67A; color: #3B1701; border: 4px solid #683700; border-radius: 0px; padding: 4px 18px; font-size: 32px; font-weight: 700; }
+QLabel#HolidayUrgent, QLabel#HolidayToday, QLabel#HolidayNormal { background: transparent; border: none; color: #3B1701; padding: 8px 36px; font-size: 30px; font-weight: 700; }
 QFrame#SubCard { background: transparent; border: none; }
 QFrame#DetailOverlay { background: #2B160B; border: none; }
-QFrame#DetailOverlay QFrame#SubCard { background: #F4B948; border-top: 4px solid #874316; border-left: 4px solid #874316; border-bottom: 4px solid #FFE082; border-right: 4px solid #FFE082; border-radius: 0px; }
-QFrame#Drawer { background: #482816; border-left: 12px solid #843B16; }
-QFrame#Drawer QLabel { color: #F7DCA8; }
-QFrame#DrawerSection { background: #FFD362; border-top: 8px solid #FFBB61; border-left: 8px solid #FFBB61; border-bottom: 8px solid #48200F; border-right: 8px solid #48200F; border-radius: 0px; }
-QFrame#DrawerSection QLabel { color: #3A1708; }
+QFrame#DetailOverlay > QLabel { color: #FFE7A8; }
+QFrame#DetailOverlay QFrame#SubCard { background: transparent; border: none; }
+QFrame#DetailBannerOffline { background: #F7C67A; border: 4px solid #683700; border-radius: 0px; }
+QFrame#Drawer { background: #D89852; border-left: 8px solid #683700; }
+QFrame#Drawer > QLabel { color: #3B1701; font-weight: 700; }
+QFrame#DrawerSection { background: #FFD47E; border: 4px solid #683700; border-top-color: #FA9404; border-left-color: #FA9404; border-radius: 0px; }
+QFrame#DrawerSection QLabel { color: #3B1701; }
+QScrollBar:vertical { background: #D4A060; width: 36px; border: 4px solid #683700; border-radius: 0px; }
+QScrollBar::handle:vertical {
+    background: #DB7B03; min-height: 56px; border-radius: 0px;
+    border-top: 4px solid #F4A807; border-left: 4px solid #F4A807;
+    border-bottom: 4px solid #B34D03; border-right: 4px solid #683700;
+}
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
+QSlider::groove:horizontal { height: 24px; background: #D4A060; border: 4px solid #683700; border-radius: 0px; }
+QSlider::sub-page:horizontal { background: #DB7B03; border: 4px solid #683700; border-radius: 0px; }
+QSlider::handle:horizontal {
+    background: #DB7B03; width: 44px; height: 44px; margin: -14px 0; border-radius: 0px;
+    border-top: 4px solid #F4A807; border-left: 4px solid #F4A807;
+    border-bottom: 4px solid #B34D03; border-right: 4px solid #683700;
+}
 """
         return {
             "card_rad": 0,
             "sub_rad": 0,
             "btn_rad": 0,
             "pill_rad": 0,
-            "font_cn": '"WenQuanYi Zen Hei Sharp", "WenQuanYi Zen Hei", "Microsoft YaHei UI", sans-serif',
-            "font_mono": '"DejaVu Serif", "WenQuanYi Zen Hei Sharp", serif',
+            "font_cn": font_sans,
+            "font_mono": font_sans,
             "home_card_qss": "QFrame#Card, QFrame#CardAlt { background: transparent; border: none; }",
             "overlay_card_qss": "QFrame#DetailOverlay QFrame#Card, QFrame#DetailOverlay QFrame#CardAlt { background: transparent; border: none; }",
-            "topbar_qss": (
-                "QFrame#TopBar { background: rgba(128, 67, 31, 242); "
-                "border-top: 4px solid #FFC16B; border-left: 4px solid #FFC16B; "
-                "border-bottom: 4px solid #48200F; border-right: 4px solid #48200F; border-radius: 0px; }"
-            ),
+            "topbar_qss": "QFrame#TopBar { background: transparent; border: none; }",
             "btn_extra": (
-                "border-top: 4px solid #FFC16B; border-left: 4px solid #FFC16B; "
-                "border-bottom: 8px solid #78330F; border-right: 4px solid #48200F;"
+                "background: #DB7B03; color: #3B1701; font-weight: 700; "
+                "border-top: 4px solid #F4A807; border-left: 4px solid #F4A807; "
+                "border-bottom: 4px solid #B34D03; border-right: 4px solid #683700;"
             ),
             "extra_qss": extra,
         }
@@ -403,86 +501,17 @@ QFrame#DrawerSection QLabel { color: #3A1708; }
     def big_digit_pixmap(self, text: str, scale: int, role: str = "text"):
         try:
             from .pixel_icons import stardew_digit_pixmap
-            fg = "#C94E18" if role == "sky" else "#3A1708"
-            return stardew_digit_pixmap(text, scale, fg=fg, shadow="#D6912C")
+            fg = "#B83818" if role == "sky" else "#3B1701"
+            return stardew_digit_pixmap(text, scale, fg=fg, shadow="#C37948")
         except Exception:
             return None
 
     def paint_card(self, widget, p, theme, *, code="", header_band=False, footer_band=0) -> bool:
-        from PyQt6.QtCore import Qt
-        from PyQt6.QtGui import QColor, QLinearGradient
+        self._paint_panel_9slice(p, int(widget.width()), int(widget.height()))
+        return True
 
-        w, h = int(widget.width()), int(widget.height())
-        p.save()
-        p.setRenderHint(p.RenderHint.Antialiasing, False)
-        p.setPen(Qt.PenStyle.NoPen)
-
-        # 5-layer chunky 20px oak pixel frame (1 virtual pixel = 4px)
-        # 1. Outer dark outline (4px, stepped cut=12)
-        self._fill_stepped(p, 0, 0, w, h, 12, QColor("#48200F"))
-        # 2. Outer bevel (4px, cut=8): shadow base + bright top/left
-        self._fill_stepped(p, 4, 4, w - 8, h - 8, 8, QColor("#843B16"))
-        p.fillRect(12, 4, w - 24, 4, QColor("#FFBB61"))
-        p.fillRect(4, 12, 4, h - 24, QColor("#FFBB61"))
-        p.fillRect(8, 8, 4, 4, QColor("#FFBB61"))
-        # 3. Oak body (4px, cut=4) + sparse deterministic wood-grain ticks
-        self._fill_stepped(p, 8, 8, w - 16, h - 16, 4, QColor("#D98232"))
-        dark_g, light_g = QColor("#B65C22"), QColor("#F09B43")
-        gx = 64
-        idx = 0
-        while gx < w - 72:
-            glen = 24 if idx % 2 == 0 else 16
-            p.fillRect(gx, 8, glen, 4, dark_g if idx % 2 == 0 else light_g)
-            p.fillRect(gx + 16, h - 12, 20, 4, light_g if idx % 2 == 0 else dark_g)
-            gx += 112
-            idx += 1
-        gy = 72
-        idx = 0
-        while gy < h - 72:
-            glen = 20 if idx % 2 == 0 else 28
-            p.fillRect(8, gy, 4, glen, light_g if idx % 2 == 0 else dark_g)
-            p.fillRect(w - 12, gy + 12, 4, 20, dark_g if idx % 2 == 0 else light_g)
-            gy += 120
-            idx += 1
-        # 4. Inner recessed bevel (4px, cut=4): bright base + dark top/left
-        self._fill_stepped(p, 12, 12, w - 24, h - 24, 4, QColor("#EDA047"))
-        p.fillRect(16, 12, w - 32, 4, QColor("#A94E1D"))
-        p.fillRect(12, 16, 4, h - 32, QColor("#A94E1D"))
-        # 5. Inner dark outline (4px, cut=4)
-        self._fill_stepped(p, 16, 16, w - 32, h - 32, 4, QColor("#6B3014"))
-
-        # High-chroma Stardew golden-yellow parchment interior (20px inset)
-        ix, iy, iw, ih = 20, 20, w - 40, h - 40
-        grad = QLinearGradient(0, iy, 0, iy + ih)
-        grad.setColorAt(0.0, QColor(255, 217, 102, 254))
-        grad.setColorAt(1.0, QColor(245, 184, 65, 254))
-        p.fillRect(ix, iy, iw, ih, grad)
-        # Subtle horizontal wooden-plank lines (evokes Stardew title board)
-        plank_c = QColor(210, 140, 32, 42)
-        py = iy + 44
-        while py < iy + ih - 24:
-            p.fillRect(ix, py, iw, 4, plank_c)
-            py += 44
-        # Subtle 4px top & left inner drop shadow
-        p.fillRect(ix, iy, iw, 4, QColor("#D4912A"))
-        p.fillRect(ix, iy, 4, ih, QColor("#D4912A"))
-
-        # Optional header & footer bands
-        if header_band:
-            p.fillRect(ix, iy, iw, 68, QColor("#EFA834"))
-            if code == "MET-02 // ENV":
-                p.fillRect(ix, iy + 68, iw, 4, QColor("#B87330"))
-        if footer_band > 0:
-            fy = iy + ih - int(footer_band)
-            p.fillRect(ix, fy, iw, int(footer_band), QColor("#ECA432"))
-
-        # 4 chunky 16x16px brass corner studs
-        for sx, sy in ((8, 8), (w - 24, 8), (8, h - 24), (w - 24, h - 24)):
-            p.fillRect(sx, sy, 16, 16, QColor("#633015"))
-            p.fillRect(sx + 4, sy + 4, 8, 8, QColor("#D99A45"))
-            p.fillRect(sx + 4, sy + 4, 4, 4, QColor("#FFE49A"))
-
-        p.restore()
+    def paint_topbar(self, widget, p, theme) -> bool:
+        self._paint_panel_9slice(p, int(widget.width()), int(widget.height()))
         return True
 
     def paint_subcard(self, widget, p, theme) -> bool:
@@ -493,20 +522,35 @@ QFrame#DrawerSection QLabel { color: #3A1708; }
         p.save()
         p.setRenderHint(p.RenderHint.Antialiasing, False)
         p.setPen(Qt.PenStyle.NoPen)
-
-        # 16px chunky pixel-wood frame for 3-day Weather tiles (4px virtual pixel grid)
-        self._fill_stepped(p, 0, 0, w, h, 8, QColor("#48200F"))
-        self._fill_stepped(p, 4, 4, w - 8, h - 8, 4, QColor("#843B16"))
-        p.fillRect(8, 4, w - 16, 4, QColor("#FFBB61"))
-        p.fillRect(4, 8, 4, h - 16, QColor("#FFBB61"))
-        self._fill_stepped(p, 8, 8, w - 16, h - 16, 4, QColor("#D98232"))
-        p.fillRect(12, 12, w - 24, h - 24, QColor("#6B3014"))
-        # Warm golden inner fill with subtle top/left inner shadow
-        p.fillRect(16, 16, w - 32, h - 32, QColor("#F6BD49"))
-        p.fillRect(16, 16, w - 32, 4, QColor("#D4912A"))
-        p.fillRect(16, 16, 4, h - 32, QColor("#D4912A"))
-
+        # Authentic recessed Stardew inventory slot
+        p.fillRect(0, 0, w, h, QColor("#F7C67A"))
+        p.fillRect(0, 0, w, 4, QColor("#B86B2B"))
+        p.fillRect(0, 0, 4, h, QColor("#B86B2B"))
+        p.fillRect(0, h - 4, w, 4, QColor("#FFE5A6"))
+        p.fillRect(w - 4, 0, 4, h, QColor("#FFE5A6"))
         p.restore()
+        return True
+
+    def paint_rule(self, widget, p, theme) -> bool:
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtGui import QColor
+
+        w = int(widget.width())
+        p.save()
+        p.setRenderHint(p.RenderHint.Antialiasing, False)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.fillRect(0, 0, w, 4, QColor("#823904"))
+        p.fillRect(0, 4, w, 4, QColor("#D48E48"))
+        p.restore()
+        return True
+
+    def paint_toggle(self, widget, p, theme, checked: bool) -> bool:
+        pix = self.checkbox_pixmap(checked, 64)
+        if pix is None:
+            return False
+        x = (int(widget.width()) - pix.width()) // 2
+        y = (int(widget.height()) - pix.height()) // 2
+        p.drawPixmap(x, y, pix)
         return True
 
     def paint_holiday_banner(self, widget, p, theme) -> None:
@@ -518,18 +562,18 @@ QFrame#DrawerSection QLabel { color: #3A1708; }
         p.setRenderHint(p.RenderHint.Antialiasing, False)
         p.setPen(Qt.PenStyle.NoPen)
 
-        # Center parchment strip with 4px hard pixel outline
-        self._fill_stepped(p, 16, 4, w - 32, h - 8, 0, QColor("#743812"))
-        p.fillRect(20, 8, w - 40, h - 16, QColor("#FFD56B"))
-        p.fillRect(20, 8, w - 40, 4, QColor("#FFF2B2"))
-        p.fillRect(20, h - 12, w - 40, 4, QColor("#D9962E"))
+        # Center cream parchment strip (#FFE7A8) matching Map title scroll
+        self._fill_stepped(p, 16, 4, w - 32, h - 8, 0, QColor("#683700"))
+        p.fillRect(20, 8, w - 40, h - 16, QColor("#FFE7A8"))
+        p.fillRect(20, 8, w - 40, 4, QColor("#FFF6D4"))
+        p.fillRect(20, h - 12, w - 40, 4, QColor("#E5A456"))
 
-        # Left & right 20px stepped rolled scroll ends
+        # Left & right stepped curled scroll ends
         for rx, crease in ((0, 12), (w - 20, w - 16)):
-            self._fill_stepped(p, rx, 0, 20, h, 4, QColor("#743812"))
-            p.fillRect(rx + 4, 4, 12, h - 8, QColor("#E5A438"))
-            p.fillRect(rx + 4, 4, 12, 4, QColor("#FFF2B2"))
-            p.fillRect(crease, 4, 4, h - 8, QColor("#B56D28"))
+            self._fill_stepped(p, rx, 0, 20, h, 4, QColor("#683700"))
+            p.fillRect(rx + 4, 4, 12, h - 8, QColor("#E5A456"))
+            p.fillRect(rx + 4, 4, 12, 4, QColor("#FFE7A8"))
+            p.fillRect(crease, 4, 4, h - 8, QColor("#C47834"))
 
         p.restore()
 
@@ -541,38 +585,38 @@ QFrame#DrawerSection QLabel { color: #3A1708; }
         p.setRenderHint(p.RenderHint.Antialiasing, False)
         p.setPen(Qt.PenStyle.NoPen)
         if charging:
-            pill_text, pill_bg, pill_fg = "充电中", QColor("#2E7D32"), QColor("#FFF8E7")
+            pill_text, pill_bg, pill_fg = "充电中", QColor("#36A836"), QColor("#FFF8E7")
         elif online:
-            pill_text, pill_bg, pill_fg = "已插线未充", QColor("#E4A14C"), QColor("#3A1D0B")
+            pill_text, pill_bg, pill_fg = "已插线未充", QColor("#DB7B03"), QColor("#3B1701")
         else:
-            pill_text, pill_bg, pill_fg = "未插线", QColor("#8F6239"), QColor("#FFF3D6")
+            pill_text, pill_bg, pill_fg = "未插线", QColor("#C48448"), QColor("#3B1701")
 
         if charging or cap >= 40:
-            fill_c, hi_c = QColor("#68C94F"), QColor("#9BDD68")
+            fill_c, hi_c = QColor("#36C836"), QColor("#7CE87C")
         elif cap >= 20:
-            fill_c, hi_c = QColor("#FDE68A"), QColor("#FFF6C4")
+            fill_c, hi_c = QColor("#F4A807"), QColor("#FFE066")
         else:
-            fill_c, hi_c = QColor("#FCA5A5"), QColor("#FFD0D0")
+            fill_c, hi_c = QColor("#C94A38"), QColor("#F27C6B")
 
         # Hard-edged pixel status pill
-        self._fill_stepped(p, 0, 4, 166, 48, 4, QColor("#48200F"))
+        self._fill_stepped(p, 0, 4, 166, 48, 4, QColor("#683700"))
         p.fillRect(4, 8, 158, 40, pill_bg)
-        p.fillRect(4, 8, 158, 4, QColor(255, 255, 255, 65))
+        p.fillRect(4, 8, 158, 4, QColor(255, 255, 255, 70))
         p.setPen(pill_fg)
         p.setFont(_pixel_font(25, True))
         p.drawText(QRect(0, 4, 166, 48), Qt.AlignmentFlag.AlignCenter, pill_text)
 
-        # Percentage readout
-        p.setPen(fill_c)
-        p.setFont(_pixel_font(30, True, True))
+        # Dark brown percentage readout (high contrast on apricot-gold TopBar)
+        p.setPen(QColor("#3B1701"))
+        p.setFont(_pixel_font(30, True, False))
         p.drawText(QRect(172, 0, 94, widget.height()), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"{cap}%")
 
-        # Square pixel battery housing (4px border, 8x16 terminal nub)
+        # Square pixel battery housing (dark brown outline + recessed cream interior)
         p.setPen(Qt.PenStyle.NoPen)
         bx, by, bw, bh = 280, 12, 68, 32
-        p.fillRect(bx, by, bw, bh, QColor("#F3DAB0"))
-        p.fillRect(bx + 4, by + 4, bw - 8, bh - 8, QColor("#3A1D0B"))
-        p.fillRect(bx + bw, by + 8, 8, 16, QColor("#F3DAB0"))
+        p.fillRect(bx, by, bw, bh, QColor("#683700"))
+        p.fillRect(bx + 4, by + 4, bw - 8, bh - 8, QColor("#F7C67A"))
+        p.fillRect(bx + bw, by + 8, 8, 16, QColor("#683700"))
 
         max_w = bw - 8
         inner_w = int(round(max_w * (cap / 100.0)))
@@ -584,9 +628,9 @@ QFrame#DrawerSection QLabel { color: #3A1708; }
             cx, cy = bx + 28, by + 4
             bolt = ((8, 0), (4, 4), (4, 8), (0, 12), (8, 12), (8, 16), (12, 16), (12, 12), (16, 8), (8, 8), (8, 4))
             for ox, oy in bolt:
-                p.fillRect(cx + ox - 2, cy + oy, 6, 4, QColor("#48200F"))
+                p.fillRect(cx + ox - 2, cy + oy, 6, 4, QColor("#3B1701"))
             for ox, oy in bolt:
-                p.fillRect(cx + ox, cy + oy, 4, 4, QColor("#FFDC55"))
+                p.fillRect(cx + ox, cy + oy, 4, 4, QColor("#FFE066"))
         p.restore()
 
     def paint_quota_bar(self, widget, p, theme, pct, role) -> None:
@@ -597,20 +641,19 @@ QFrame#DrawerSection QLabel { color: #3A1708; }
         p.save()
         p.setRenderHint(p.RenderHint.Antialiasing, False)
         p.setPen(Qt.PenStyle.NoPen)
-        # 4px dark espresso border + empty recessed groove
-        p.fillRect(0, 0, w, h, QColor("#48200F"))
+        p.fillRect(0, 0, w, h, QColor("#683700"))
         iw, ih = max(0, w - 8), max(0, h - 8)
-        p.fillRect(4, 4, iw, ih, QColor("#B87939"))
+        p.fillRect(4, 4, iw, ih, QColor("#D49650"))
         if ih >= 8:
-            p.fillRect(4, h - 8, iw, 4, QColor("#DCA45E"))
+            p.fillRect(4, 4, iw, 4, QColor("#B86B2B"))
         if pct is not None and iw > 0 and ih > 0:
             fw = int(round(iw * max(0.0, min(100.0, float(pct))) / 100.0))
             if fw > 0:
                 role_key = role or quota_role(pct)
                 palette = {
-                    "green": ("#54AD43", "#9BDD68"),
-                    "amber": ("#EFA52A", "#FFDC67"),
-                    "red": ("#D94C35", "#FF8960"),
+                    "green": ("#36A836", "#7CE87C"),
+                    "amber": ("#F4A807", "#FFE066"),
+                    "red": ("#C94A38", "#F27C6B"),
                 }
                 main_c, hi_c = palette.get(role_key, (getattr(theme, role_key), "#FFEBB1"))
                 p.fillRect(4, 4, fw, ih, QColor(main_c))
@@ -625,18 +668,18 @@ QFrame#DrawerSection QLabel { color: #3A1708; }
         p.save()
         p.setRenderHint(p.RenderHint.Antialiasing, False)
         p.setPen(Qt.PenStyle.NoPen)
-        p.fillRect(0, 0, w, h, QColor("#48200F"))
+        p.fillRect(0, 0, w, h, QColor("#683700"))
         iw, ih = max(0, w - 8), max(0, h - 8)
-        p.fillRect(4, 4, iw, ih, QColor("#B87939"))
+        p.fillRect(4, 4, iw, ih, QColor("#D49650"))
         if ih >= 8:
-            p.fillRect(4, h - 8, iw, 4, QColor("#DCA45E"))
+            p.fillRect(4, 4, iw, 4, QColor("#B86B2B"))
         total = sum(parts)
         if total > 0 and iw > 0 and ih > 0:
             seg_colors = {
                 "sky": "#397BB5",
                 "purple": "#9252A5",
-                "green": "#489344",
-                "amber": "#D88B24",
+                "green": "#36A836",
+                "amber": "#DB7B03",
             }
             x = 4
             for idx, (val, col) in enumerate(zip(parts, roles)):
@@ -655,14 +698,12 @@ QFrame#DrawerSection QLabel { color: #3A1708; }
         from PyQt6.QtGui import QColor
 
         if is_today and not is_selected:
-            return 0.0, QColor("#FFE066"), QColor("#713713"), 4.0
+            return 0.0, QColor("#FFE484"), QColor("#683700"), 4.0
         if is_selected:
-            return 0.0, QColor("#FFF0A6"), QColor("#AB4425"), 6.0
+            return 0.0, QColor("#FFD686"), QColor("#B83818"), 4.0
         if in_month:
-            return 0.0, QColor("#F5BC48"), QColor("#713713"), 4.0
-        bg = QColor(222, 174, 86, 175)
-        border = QColor(156, 102, 36, 140)
-        return 0.0, bg, border, 2.0
+            return 0.0, QColor("#F7C67A"), QColor("#B86B2B"), 4.0
+        return 0.0, QColor("#E6B46A"), QColor("#C88A44"), 2.0
 
 
 register_style(ThemeStyle())

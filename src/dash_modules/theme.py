@@ -63,10 +63,10 @@ THEMES = {
                        "#27496b", "#162638", "#e6f2ff", "#8ab0cc", "#5b7b96",
                        "#38bdf8", "#ff6a00", "#22c55e", "#f59e0b", "#ef4444",
                        wallpaper="wandering_earth.jpg", card_alpha=208, style="ueg"),
-    "stardew": Theme("stardew", "星露谷", "#2B160B", "#FFD362", "#F2B442",
-                     "#C8742B", "#D99832", "#3A1708", "#5E3112", "#7A441C",
-                     "#C95B22", "#C95B22", "#2E7D32", "#D98628", "#C94A38",
-                     wallpaper="stardew_valley.jpg", card_alpha=254, style="stardew"),
+    "stardew": Theme("stardew", "星露谷", "#2B160B", "#FFD686", "#F7C67A",
+                     "#683700", "#B86B2B", "#3B1701", "#683700", "#89512B",
+                     "#B83818", "#823904", "#1D7A1D", "#984408", "#B83818",
+                     wallpaper="stardew_valley.jpg", card_alpha=255, style="stardew"),
 }
 
 
@@ -119,6 +119,7 @@ def build_qss(theme):
     )
     return f"""
 QWidget {{ font-family: {font_cn}; font-size: 28px; color: {t.text}; }}
+QLabel[mono="true"] {{ font-family: {font_mono}; }}
 #CentralWidget {{ background: {central_bg}; border: none; }}
 QFrame#DetailOverlay, QGraphicsView {{ background: {t.bg}; border: none; }}
 {topbar_qss}
