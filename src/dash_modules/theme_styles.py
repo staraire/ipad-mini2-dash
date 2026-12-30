@@ -333,8 +333,8 @@ class StardewStyle(ThemeStyle):
                 row += step
 
     @classmethod
-    def _paint_panel_9slice(cls, p, w: int, h: int):
-        """Clean Stardew menu panel: 16px orange-gold 9-slice border + apricot-gold gradient."""
+    def _paint_panel_9slice(cls, p, w: int, h: int, thick: bool = False):
+        """Clean Stardew menu panel: orange-gold 9-slice border + apricot-gold gradient."""
         from PyQt6.QtCore import Qt
         from PyQt6.QtGui import QColor, QLinearGradient
 
@@ -342,17 +342,23 @@ class StardewStyle(ThemeStyle):
         p.setRenderHint(p.RenderHint.Antialiasing, False)
         p.setPen(Qt.PenStyle.NoPen)
 
-        # 0-4px: outer dark brown outline (#683700)
-        cls._fill_stepped(p, 0, 0, w, h, 8, QColor("#683700"))
-        # 4-8px: bright orange-gold outer bevel (#FA9404)
-        cls._fill_stepped(p, 4, 4, w - 8, h - 8, 4, QColor("#FA9404"))
-        # 8-12px: deep burnt-orange inner ridge (#B35000)
-        cls._fill_stepped(p, 8, 8, w - 16, h - 16, 4, QColor("#B35000"))
-        # 12-16px: warm tan-apricot inner transition (#DC9C6C)
-        p.fillRect(12, 12, w - 24, h - 24, QColor("#DC9C6C"))
+        if thick:
+            # Home-page chunky 24px border (4px virtual grid)
+            cls._fill_stepped(p, 0, 0, w, h, 12, QColor("#683700"))
+            cls._fill_stepped(p, 4, 4, w - 8, h - 8, 8, QColor("#FA9404"))
+            cls._fill_stepped(p, 12, 12, w - 24, h - 24, 4, QColor("#B35000"))
+            p.fillRect(20, 20, w - 40, h - 40, QColor("#DC9C6C"))
+            inset = 24
+        else:
+            # Sub-pages & TopBar 16px border
+            cls._fill_stepped(p, 0, 0, w, h, 8, QColor("#683700"))
+            cls._fill_stepped(p, 4, 4, w - 8, h - 8, 4, QColor("#FA9404"))
+            cls._fill_stepped(p, 8, 8, w - 16, h - 16, 4, QColor("#B35000"))
+            p.fillRect(12, 12, w - 24, h - 24, QColor("#DC9C6C"))
+            inset = 16
 
-        # 16px+: clean vertical apricot-gold gradient (boosted slightly for cool 63% sRGB LCD)
-        ix, iy, iw, ih = 16, 16, max(0, w - 32), max(0, h - 32)
+        # Clean vertical apricot-gold gradient (boosted slightly for cool 63% sRGB LCD)
+        ix, iy, iw, ih = inset, inset, max(0, w - inset * 2), max(0, h - inset * 2)
         grad = QLinearGradient(0, iy, 0, iy + ih)
         grad.setColorAt(0.0, QColor("#FFD47E"))
         grad.setColorAt(0.5, QColor("#F8C479"))
@@ -507,7 +513,7 @@ QSlider::handle:horizontal {
             return None
 
     def paint_card(self, widget, p, theme, *, code="", header_band=False, footer_band=0) -> bool:
-        self._paint_panel_9slice(p, int(widget.width()), int(widget.height()))
+        self._paint_panel_9slice(p, int(widget.width()), int(widget.height()), thick=bool(code))
         return True
 
     def paint_topbar(self, widget, p, theme) -> bool:
