@@ -12,7 +12,8 @@ static const dash_state_t *g_last_st = NULL;
 /* ---------- Todo overlay ---------- */
 static lv_obj_t *g_td_ov, *g_td_pill, *g_td_list, *g_td_tabs[4];
 static int g_td_filter = 0; /* 0=all, 1=work, 2=study, 3=project */
-static int g_td_sig = -1;
+static uint32_t g_td_sig = 0;
+static int g_td_has_sig = 0;
 
 /* ---------- Weather overlay ---------- */
 static lv_obj_t *g_wx_ov, *g_wx_title, *g_wx_pill, *g_wx_icon, *g_wx_temp, *g_wx_desc, *g_wx_meta, *g_wx_sun;
@@ -732,150 +733,204 @@ static void update_calendar_cell(int i, const dash_cal_cell_t *c) {
     lv_label_set_text(g_cal_bdg[i], c->badge);
 }
 
+static uint32_t fnv1a_bytes(uint32_t h, const void *data, size_t n) {
+    const uint8_t *p = (const uint8_t *)data;
+    for (size_t i = 0; i < n; i++) {
+        h ^= p[i];
+        h *= 16777619u;
+    }
+    return h;
+}
+
+static uint32_t fnv1a_str(uint32_t h, const char *s) {
+    return fnv1a_bytes(h, s, strlen(s) + 1);
+}
+
+static uint32_t calc_todo_sig(const dash_state_t *st) {
+    uint32_t h = 2166136261u;
+    h = fnv1a_bytes(h, &st->todo_count, sizeof(st->todo_count));
+    h = fnv1a_bytes(h, &st->todo_shown, sizeof(st->todo_shown));
+    for (int i = 0; i < st->todo_shown; i++) {
+        const dash_todo_t *it = &st->todos[i];
+        h = fnv1a_str(h, it->title);
+        h = fnv1a_str(h, it->kind);
+        h = fnv1a_str(h, it->category);
+        h = fnv1a_str(h, it->due);
+        h = fnv1a_bytes(h, &it->done_count, sizeof(it->done_count));
+        h = fnv1a_bytes(h, &it->total_count, sizeof(it->total_count));
+        h = fnv1a_bytes(h, &it->subtask_cnt, sizeof(it->subtask_cnt));
+        for (int s = 0; s < it->subtask_cnt && s < 6; s++) {
+            h = fnv1a_str(h, it->subtasks[s].title);
+            h = fnv1a_bytes(h, &it->subtasks[s].done, sizeof(it->subtasks[s].done));
+        }
+    }
+    return h;
+}
+
+ui_page_t ui_pages_active(void) {
+    return g_active;
+}
+
+int ui_pages_is_scrolling(void) {
+    return (g_active == PAGE_TODO && g_td_list && lv_obj_is_scrolling(g_td_list)) ? 1 : 0;
+}
+
 void ui_pages_update(const dash_state_t *st) {
     g_last_st = st;
     char buf[160];
 
     /* Todo */
-    snprintf(buf, sizeof(buf), "%d 项", st->todo_count);
-    lv_label_set_text(g_td_pill, buf);
-    int sig = st->todo_count * 131 + st->todo_shown * 17 + (st->todo_shown > 0 ? (int)st->todos[0].title[0] : 0);
-    if (sig != g_td_sig) { g_td_sig = sig; rebuild_todo_list(st); }
+    if (g_active == PAGE_TODO) {
+        snprintf(buf, sizeof(buf), "%d 项", st->todo_count);
+        lv_label_set_text(g_td_pill, buf);
+        uint32_t sig = calc_todo_sig(st);
+        if (!g_td_has_sig || sig != g_td_sig) { g_td_has_sig = 1; g_td_sig = sig; rebuild_todo_list(st); }
+    }
 
     /* Weather */
-    snprintf(buf, sizeof(buf), "天气预报 · %s", st->city[0] ? st->city : "南通");
-    lv_label_set_text(g_wx_title, buf);
-    if (strcmp(st->wx_freshness, "current") == 0) {
-        snprintf(buf, sizeof(buf), "实时 · %s", st->wx_updated);
-        lv_label_set_text(g_wx_pill, buf);
-        ui_pill_set_role(g_wx_pill, UI_ROLE_ONLINE);
-    } else {
-        lv_label_set_text(g_wx_pill, "更新中");
-        ui_pill_set_role(g_wx_pill, UI_ROLE_CACHED);
-    }
-    lv_image_set_src(g_wx_icon, ui_weather_icon(st->wx_icon, 1));
-    if (st->has_temp) snprintf(buf, sizeof(buf), "%dd", st->temp); else snprintf(buf, sizeof(buf), "--d");
-    ui_theme_digits_set(g_wx_temp, 3, buf, UI_COLOR_TEXT);
-    lv_label_set_text(g_wx_desc, st->wx_desc[0] ? st->wx_desc : "读取中");
-    snprintf(buf, sizeof(buf), "体感 %s° · 湿度 %s%% · 风速 %s km/h", st->feels, st->humidity, st->wind);
-    lv_label_set_text(g_wx_meta, buf);
-    snprintf(buf, sizeof(buf), "日出 %s · 日落 %s", st->sunrise, st->sunset);
-    lv_label_set_text(g_wx_sun, buf);
-    for (int i = 0; i < 5; i++) {
-        lv_label_set_text(g_wx_fc_lbl[i], st->days[i].label[0] ? st->days[i].label : "--");
-        lv_label_set_text(g_wx_fc_date[i], st->days[i].date[0] ? st->days[i].date : "--/--");
-        lv_image_set_src(g_wx_fc_ic[i], ui_weather_icon(st->days[i].icon, 1));
-        lv_label_set_text(g_wx_fc_desc[i], st->days[i].desc[0] ? st->days[i].desc : "--");
-        if (st->days[i].has_min && st->days[i].has_max)
-            snprintf(buf, sizeof(buf), "%d° / %d°", st->days[i].min_t, st->days[i].max_t);
-        else snprintf(buf, sizeof(buf), "--° / --°");
-        lv_label_set_text(g_wx_fc_rng[i], buf);
-        snprintf(buf, sizeof(buf), "日出 %s", st->days[i].sunrise[0] ? st->days[i].sunrise : "--:--");
-        lv_label_set_text(g_wx_fc_rise[i], buf);
-        snprintf(buf, sizeof(buf), "日落 %s", st->days[i].sunset[0] ? st->days[i].sunset : "--:--");
-        lv_label_set_text(g_wx_fc_set[i], buf);
-    }
-    for (int i = 0; i < st->city_cnt && i < 6; i++) {
-        lv_obj_t *cl = lv_obj_get_child(g_wx_city_btns[i], 0);
-        if (cl) lv_label_set_text(cl, st->cities[i].name);
-        ui_btn_set_variant(g_wx_city_btns[i], strcmp(st->cities[i].name, st->city) == 0 ? UI_BTN_TAB_ON : UI_BTN_NORMAL);
+    if (g_active == PAGE_WEATHER) {
+        snprintf(buf, sizeof(buf), "天气预报 · %s", st->city[0] ? st->city : "南通");
+        lv_label_set_text(g_wx_title, buf);
+        if (strcmp(st->wx_freshness, "current") == 0) {
+            snprintf(buf, sizeof(buf), "实时 · %s", st->wx_updated);
+            lv_label_set_text(g_wx_pill, buf);
+            ui_pill_set_role(g_wx_pill, UI_ROLE_ONLINE);
+        } else {
+            lv_label_set_text(g_wx_pill, "更新中");
+            ui_pill_set_role(g_wx_pill, UI_ROLE_CACHED);
+        }
+        lv_image_set_src(g_wx_icon, ui_weather_icon(st->wx_icon, 1));
+        if (st->has_temp) snprintf(buf, sizeof(buf), "%dd", st->temp); else snprintf(buf, sizeof(buf), "--d");
+        ui_theme_digits_set(g_wx_temp, 3, buf, UI_COLOR_TEXT);
+        lv_label_set_text(g_wx_desc, st->wx_desc[0] ? st->wx_desc : "读取中");
+        snprintf(buf, sizeof(buf), "体感 %s° · 湿度 %s%% · 风速 %s km/h", st->feels, st->humidity, st->wind);
+        lv_label_set_text(g_wx_meta, buf);
+        snprintf(buf, sizeof(buf), "日出 %s · 日落 %s", st->sunrise, st->sunset);
+        lv_label_set_text(g_wx_sun, buf);
+        for (int i = 0; i < 5; i++) {
+            lv_label_set_text(g_wx_fc_lbl[i], st->days[i].label[0] ? st->days[i].label : "--");
+            lv_label_set_text(g_wx_fc_date[i], st->days[i].date[0] ? st->days[i].date : "--/--");
+            lv_image_set_src(g_wx_fc_ic[i], ui_weather_icon(st->days[i].icon, 1));
+            lv_label_set_text(g_wx_fc_desc[i], st->days[i].desc[0] ? st->days[i].desc : "--");
+            if (st->days[i].has_min && st->days[i].has_max)
+                snprintf(buf, sizeof(buf), "%d° / %d°", st->days[i].min_t, st->days[i].max_t);
+            else snprintf(buf, sizeof(buf), "--° / --°");
+            lv_label_set_text(g_wx_fc_rng[i], buf);
+            snprintf(buf, sizeof(buf), "日出 %s", st->days[i].sunrise[0] ? st->days[i].sunrise : "--:--");
+            lv_label_set_text(g_wx_fc_rise[i], buf);
+            snprintf(buf, sizeof(buf), "日落 %s", st->days[i].sunset[0] ? st->days[i].sunset : "--:--");
+            lv_label_set_text(g_wx_fc_set[i], buf);
+        }
+        for (int i = 0; i < st->city_cnt && i < 6; i++) {
+            lv_obj_t *cl = lv_obj_get_child(g_wx_city_btns[i], 0);
+            if (cl) lv_label_set_text(cl, st->cities[i].name);
+            ui_btn_set_variant(g_wx_city_btns[i], strcmp(st->cities[i].name, st->city) == 0 ? UI_BTN_TAB_ON : UI_BTN_NORMAL);
+        }
     }
 
     /* AI */
-    if (st->ai_online) {
-        snprintf(buf, sizeof(buf), "在线 · %s", st->ai_updated);
-        lv_label_set_text(g_ai_status, buf);
-        ui_pill_set_role(g_ai_status, UI_ROLE_ONLINE);
-    } else {
-        lv_label_set_text(g_ai_status, "主机离线");
-        ui_pill_set_role(g_ai_status, UI_ROLE_OFFLINE);
+    if (g_active == PAGE_AI) {
+        if (st->ai_online) {
+            snprintf(buf, sizeof(buf), "在线 · %s", st->ai_updated);
+            lv_label_set_text(g_ai_status, buf);
+            ui_pill_set_role(g_ai_status, UI_ROLE_ONLINE);
+        } else {
+            lv_label_set_text(g_ai_status, "主机离线");
+            ui_pill_set_role(g_ai_status, UI_ROLE_OFFLINE);
+        }
+        for (int i = 0; i < 3; i++) {
+            lv_label_set_text(g_ai_src[i], st->pools[i].source[0] ? st->pools[i].source : "--");
+            ui_set_quota_bar(g_ai_b5[i], g_ai_v5[i], st->pools[i].p5);
+            ui_set_quota_bar(g_ai_bw[i], g_ai_vw[i], st->pools[i].pw);
+            snprintf(buf, sizeof(buf), "重置时间: %s", st->pools[i].reset_5h[0] ? st->pools[i].reset_5h : "--");
+            lv_label_set_text(g_ai_r5[i], buf);
+            snprintf(buf, sizeof(buf), "重置时间: %s", st->pools[i].reset_w[0] ? st->pools[i].reset_w : "--");
+            lv_label_set_text(g_ai_rw[i], buf);
+        }
+        lv_chart_set_series_color(g_ai_chart, g_ai_daily_ser, lv_color_hex(g_theme.sky));
+        update_ai_window(st);
     }
-    for (int i = 0; i < 3; i++) {
-        lv_label_set_text(g_ai_src[i], st->pools[i].source[0] ? st->pools[i].source : "--");
-        ui_set_quota_bar(g_ai_b5[i], g_ai_v5[i], st->pools[i].p5);
-        ui_set_quota_bar(g_ai_bw[i], g_ai_vw[i], st->pools[i].pw);
-        snprintf(buf, sizeof(buf), "重置时间: %s", st->pools[i].reset_5h[0] ? st->pools[i].reset_5h : "--");
-        lv_label_set_text(g_ai_r5[i], buf);
-        snprintf(buf, sizeof(buf), "重置时间: %s", st->pools[i].reset_w[0] ? st->pools[i].reset_w : "--");
-        lv_label_set_text(g_ai_rw[i], buf);
-    }
-    lv_chart_set_series_color(g_ai_chart, g_ai_daily_ser, lv_color_hex(g_theme.sky));
-    update_ai_window(st);
 
     /* Device */
-    lv_obj_set_style_arc_color(g_dv_cpu_arc, lv_color_hex(g_theme.track), LV_PART_MAIN);
-    lv_obj_set_style_arc_color(g_dv_ram_arc, lv_color_hex(g_theme.track), LV_PART_MAIN);
-    lv_obj_set_style_arc_color(g_dv_cpu_arc, lv_color_hex(g_theme.red), LV_PART_INDICATOR);
-    lv_obj_set_style_arc_color(g_dv_ram_arc, lv_color_hex(g_theme.purple), LV_PART_INDICATOR);
-    lv_chart_set_series_color(g_dv_chart, g_dv_ser, lv_color_hex(g_theme.red));
-    lv_arc_set_value(g_dv_cpu_arc, st->cpu_pct);
-    snprintf(buf, sizeof(buf), "CPU\n%d%%", st->cpu_pct);
-    lv_label_set_text(g_dv_cpu_lbl, buf);
-    lv_arc_set_value(g_dv_ram_arc, st->mem_pct);
-    snprintf(buf, sizeof(buf), "RAM\n%d%%", st->mem_pct);
-    lv_label_set_text(g_dv_ram_lbl, buf);
-    for (int i = 0; i < DASH_CPU_HIST; i++) lv_chart_set_value_by_id(g_dv_chart, g_dv_ser, i, st->cpu_hist[i]);
-    lv_chart_refresh(g_dv_chart);
-    lv_label_set_text(g_dv_kv[0], st->power[0] ? st->power : "--");
-    lv_label_set_text(g_dv_kv[1], st->voltage[0] ? st->voltage : "--");
-    lv_label_set_text(g_dv_kv[2], st->cycles[0] ? st->cycles : "--");
-    lv_label_set_text(g_dv_kv[3], st->limit[0] ? st->limit : "--");
-    lv_label_set_text(g_dv_kv[4], st->mem_full[0] ? st->mem_full : "--");
-    lv_label_set_text(g_dv_kv[5], st->disk[0] ? st->disk : "--");
+    if (g_active == PAGE_DEVICE) {
+        lv_obj_set_style_arc_color(g_dv_cpu_arc, lv_color_hex(g_theme.track), LV_PART_MAIN);
+        lv_obj_set_style_arc_color(g_dv_ram_arc, lv_color_hex(g_theme.track), LV_PART_MAIN);
+        lv_obj_set_style_arc_color(g_dv_cpu_arc, lv_color_hex(g_theme.red), LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(g_dv_ram_arc, lv_color_hex(g_theme.purple), LV_PART_INDICATOR);
+        lv_chart_set_series_color(g_dv_chart, g_dv_ser, lv_color_hex(g_theme.red));
+        lv_arc_set_value(g_dv_cpu_arc, st->cpu_pct);
+        snprintf(buf, sizeof(buf), "CPU\n%d%%", st->cpu_pct);
+        lv_label_set_text(g_dv_cpu_lbl, buf);
+        lv_arc_set_value(g_dv_ram_arc, st->mem_pct);
+        snprintf(buf, sizeof(buf), "RAM\n%d%%", st->mem_pct);
+        lv_label_set_text(g_dv_ram_lbl, buf);
+        for (int i = 0; i < DASH_CPU_HIST; i++) lv_chart_set_value_by_id(g_dv_chart, g_dv_ser, i, st->cpu_hist[i]);
+        lv_chart_refresh(g_dv_chart);
+        lv_label_set_text(g_dv_kv[0], st->power[0] ? st->power : "--");
+        lv_label_set_text(g_dv_kv[1], st->voltage[0] ? st->voltage : "--");
+        lv_label_set_text(g_dv_kv[2], st->cycles[0] ? st->cycles : "--");
+        lv_label_set_text(g_dv_kv[3], st->limit[0] ? st->limit : "--");
+        lv_label_set_text(g_dv_kv[4], st->mem_full[0] ? st->mem_full : "--");
+        lv_label_set_text(g_dv_kv[5], st->disk[0] ? st->disk : "--");
+    }
 
     /* Calendar */
-    snprintf(buf, sizeof(buf), "%d年%d月", st->cal_year, st->cal_month);
-    lv_label_set_text(g_cal_title, buf);
-    for (int i = 0; i < DASH_CAL_CELLS; i++) {
-        const dash_cal_cell_t *c = &st->cal_cells[i];
-        strncpy(g_cal_iso[i], c->iso, sizeof(g_cal_iso[i]) - 1);
-        update_calendar_cell(i, c);
-    }
-    lv_label_set_text(g_cal_hym, st->sel_ym);
-    lv_label_set_text(g_cal_hpill, st->sel_diff[0] ? st->sel_diff : "今天");
-    lv_label_set_text(g_cal_hday, st->sel_day);
-    lv_label_set_text(g_cal_hwk, st->sel_weekday);
-    lv_label_set_text(g_cal_hlun, st->sel_lunar);
-    lv_label_set_text(g_cal_htag, st->sel_tags);
-    if (st->sel_due_cnt > 0) {
-        buf[0] = '\0';
-        for (int i = 0; i < st->sel_due_cnt; i++) {
-            strncat(buf, "• ", sizeof(buf) - strlen(buf) - 1);
-            strncat(buf, st->sel_dues[i], sizeof(buf) - strlen(buf) - 1);
-            if (i + 1 < st->sel_due_cnt) strncat(buf, "\n", sizeof(buf) - strlen(buf) - 1);
+    if (g_active == PAGE_CALENDAR) {
+        snprintf(buf, sizeof(buf), "%d年%d月", st->cal_year, st->cal_month);
+        lv_label_set_text(g_cal_title, buf);
+        for (int i = 0; i < DASH_CAL_CELLS; i++) {
+            const dash_cal_cell_t *c = &st->cal_cells[i];
+            strncpy(g_cal_iso[i], c->iso, sizeof(g_cal_iso[i]) - 1);
+            update_calendar_cell(i, c);
         }
-        lv_label_set_text(g_cal_due, buf);
-    } else lv_label_set_text(g_cal_due, "当日无截止待办");
-    for (int i = 0; i < 4; i++) {
-        if (i < st->hol_cnt) {
-            lv_label_set_text(g_cal_hname[i], st->holidays[i].name);
-            lv_label_set_text(g_cal_hdate[i], st->holidays[i].date);
-            if (st->holidays[i].days == 0) snprintf(buf, sizeof(buf), "今天");
-            else snprintf(buf, sizeof(buf), "%d天", st->holidays[i].days);
-            lv_label_set_text(g_cal_hdays[i], buf);
-        } else {
-            lv_label_set_text(g_cal_hname[i], "");
-            lv_label_set_text(g_cal_hdate[i], "");
-            lv_label_set_text(g_cal_hdays[i], "");
+        lv_label_set_text(g_cal_hym, st->sel_ym);
+        lv_label_set_text(g_cal_hpill, st->sel_diff[0] ? st->sel_diff : "今天");
+        lv_label_set_text(g_cal_hday, st->sel_day);
+        lv_label_set_text(g_cal_hwk, st->sel_weekday);
+        lv_label_set_text(g_cal_hlun, st->sel_lunar);
+        lv_label_set_text(g_cal_htag, st->sel_tags);
+        if (st->sel_due_cnt > 0) {
+            buf[0] = '\0';
+            for (int i = 0; i < st->sel_due_cnt; i++) {
+                strncat(buf, "• ", sizeof(buf) - strlen(buf) - 1);
+                strncat(buf, st->sel_dues[i], sizeof(buf) - strlen(buf) - 1);
+                if (i + 1 < st->sel_due_cnt) strncat(buf, "\n", sizeof(buf) - strlen(buf) - 1);
+            }
+            lv_label_set_text(g_cal_due, buf);
+        } else lv_label_set_text(g_cal_due, "当日无截止待办");
+        for (int i = 0; i < 4; i++) {
+            if (i < st->hol_cnt) {
+                lv_label_set_text(g_cal_hname[i], st->holidays[i].name);
+                lv_label_set_text(g_cal_hdate[i], st->holidays[i].date);
+                if (st->holidays[i].days == 0) snprintf(buf, sizeof(buf), "今天");
+                else snprintf(buf, sizeof(buf), "%d天", st->holidays[i].days);
+                lv_label_set_text(g_cal_hdays[i], buf);
+            } else {
+                lv_label_set_text(g_cal_hname[i], "");
+                lv_label_set_text(g_cal_hdate[i], "");
+                lv_label_set_text(g_cal_hdays[i], "");
+            }
         }
     }
 
     /* Drawer */
-    for (int i = 0; i < st->theme_cnt && i < DASH_MAX_THEMES && i < 10; i++) {
-        strncpy(g_dr_theme_names[i], st->themes[i].name, sizeof(g_dr_theme_names[i]) - 1);
-        lv_obj_t *tl = lv_obj_get_child(g_dr_themes[i], 0);
-        if (tl) lv_label_set_text(tl, st->themes[i].title);
-        ui_btn_set_variant(g_dr_themes[i], strcmp(st->themes[i].name, st->theme_name) == 0 ? UI_BTN_TAB_ON : UI_BTN_NORMAL);
+    if (!lv_obj_has_flag(g_drawer, LV_OBJ_FLAG_HIDDEN)) {
+        for (int i = 0; i < st->theme_cnt && i < DASH_MAX_THEMES && i < 10; i++) {
+            strncpy(g_dr_theme_names[i], st->themes[i].name, sizeof(g_dr_theme_names[i]) - 1);
+            lv_obj_t *tl = lv_obj_get_child(g_dr_themes[i], 0);
+            if (tl) lv_label_set_text(tl, st->themes[i].title);
+            ui_btn_set_variant(g_dr_themes[i], strcmp(st->themes[i].name, st->theme_name) == 0 ? UI_BTN_TAB_ON : UI_BTN_NORMAL);
+        }
+        if (!lv_slider_is_dragged(g_dr_slider)) {
+            lv_slider_set_value(g_dr_slider, st->brightness_pct, LV_ANIM_OFF);
+            snprintf(buf, sizeof(buf), "日间亮度：%d%%", st->brightness_pct);
+            lv_label_set_text(g_dr_br_lbl, buf);
+        }
+        lv_obj_t *nl = lv_obj_get_child(g_dr_night_cb, 0);
+        if (nl) lv_label_set_text(nl, st->night_dim_enabled ? "开" : "关");
+        ui_btn_set_variant(g_dr_night_cb, st->night_dim_enabled ? UI_BTN_TAB_ON : UI_BTN_TAB_OFF);
+        lv_obj_t *bl = lv_obj_get_child(g_dr_bat_cb, 0);
+        if (bl) lv_label_set_text(bl, st->battery_limit_enabled ? "开" : "关");
+        ui_btn_set_variant(g_dr_bat_cb, st->battery_limit_enabled ? UI_BTN_TAB_ON : UI_BTN_TAB_OFF);
     }
-    if (!lv_slider_is_dragged(g_dr_slider)) {
-        lv_slider_set_value(g_dr_slider, st->brightness_pct, LV_ANIM_OFF);
-        snprintf(buf, sizeof(buf), "日间亮度：%d%%", st->brightness_pct);
-        lv_label_set_text(g_dr_br_lbl, buf);
-    }
-    lv_obj_t *nl = lv_obj_get_child(g_dr_night_cb, 0);
-    if (nl) lv_label_set_text(nl, st->night_dim_enabled ? "开" : "关");
-    ui_btn_set_variant(g_dr_night_cb, st->night_dim_enabled ? UI_BTN_TAB_ON : UI_BTN_TAB_OFF);
-    lv_obj_t *bl = lv_obj_get_child(g_dr_bat_cb, 0);
-    if (bl) lv_label_set_text(bl, st->battery_limit_enabled ? "开" : "关");
-    ui_btn_set_variant(g_dr_bat_cb, st->battery_limit_enabled ? UI_BTN_TAB_ON : UI_BTN_TAB_OFF);
 }

@@ -426,6 +426,8 @@ lv_display_t *dash_disp_init(void) {
     lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
     lv_indev_set_display(indev, disp);
     lv_indev_set_read_cb(indev, touch_read_cb);
+    lv_timer_t *rt = lv_indev_get_read_timer(indev);
+    if (rt) lv_timer_set_period(rt, 8);
     return disp;
 }
 

@@ -2,6 +2,7 @@
 #include "ui_sprites.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define WQY_FONT_PATH "A:/usr/share/fonts/wqy-zenhei/wqy-zenhei.ttc"
@@ -254,6 +255,120 @@ static void stepped_box(lv_layer_t *layer, lv_area_t a, int cut, uint32_t col) {
     }
 }
 
+#define PANEL_CACHE_SLOTS 12
+#define PANEL_CACHE_MAX_PIXELS 360000
+
+typedef struct {
+    int w, h, thick;
+    uint32_t border_col;
+    uint32_t lru_tick;
+    uint32_t *pixels;
+    lv_image_dsc_t dsc;
+} panel_skin_t;
+
+static panel_skin_t g_panel_cache[PANEL_CACHE_SLOTS];
+static uint32_t g_panel_lru = 0;
+
+static void pix_fill(uint32_t *buf, int stride, int x, int y, int w, int h, uint32_t argb) {
+    if (w <= 0 || h <= 0) return;
+    int x0 = x < 0 ? 0 : x;
+    int y0 = y < 0 ? 0 : y;
+    int x1 = x + w;
+    int y1 = y + h;
+    for (int row = y0; row < y1; row++) {
+        uint32_t *p = buf + row * stride;
+        for (int col = x0; col < x1; col++) p[col] = argb;
+    }
+}
+
+static void pix_stepped(uint32_t *buf, int stride, int x1, int y1, int x2, int y2, int cut, uint32_t rgb) {
+    int w = x2 - x1 + 1, h = y2 - y1 + 1;
+    uint32_t argb = 0xFF000000u | (rgb & 0x00FFFFFFu);
+    pix_fill(buf, stride, x1 + cut, y1, w - 2 * cut, h, argb);
+    pix_fill(buf, stride, x1, y1 + cut, w, h - 2 * cut, argb);
+    for (int off = 2; off < cut; off += 2) {
+        int side = cut - off;
+        pix_fill(buf, stride, x1 + side, y1 + off, w - 2 * side, 2, argb);
+        pix_fill(buf, stride, x1 + side, y2 - off - 1, w - 2 * side, 2, argb);
+    }
+}
+
+static uint32_t lerp_rgb(uint32_t c0, uint32_t c1, int num, int den) {
+    if (den <= 0) return 0xFF000000u | (c0 & 0x00FFFFFFu);
+    uint32_t r0 = (c0 >> 16) & 0xFF, g0 = (c0 >> 8) & 0xFF, b0 = c0 & 0xFF;
+    uint32_t r1 = (c1 >> 16) & 0xFF, g1 = (c1 >> 8) & 0xFF, b1 = c1 & 0xFF;
+    uint32_t r = (uint32_t)(r0 + ((int)r1 - (int)r0) * num / den);
+    uint32_t g = (uint32_t)(g0 + ((int)g1 - (int)g0) * num / den);
+    uint32_t b = (uint32_t)(b0 + ((int)b1 - (int)b0) * num / den);
+    return 0xFF000000u | (r << 16) | (g << 8) | b;
+}
+
+static const lv_image_dsc_t *panel_skin_get(int w, int h, int thick, uint32_t border_col) {
+    if (w <= 24 || h <= 24 || (int64_t)w * (int64_t)h > PANEL_CACHE_MAX_PIXELS) return NULL;
+    g_panel_lru++;
+    int victim = 0;
+    uint32_t oldest = g_panel_cache[0].lru_tick;
+    for (int i = 0; i < PANEL_CACHE_SLOTS; i++) {
+        panel_skin_t *s = &g_panel_cache[i];
+        if (s->pixels && s->w == w && s->h == h && s->thick == thick && s->border_col == border_col) {
+            s->lru_tick = g_panel_lru;
+            return &s->dsc;
+        }
+        if (!s->pixels) {
+            victim = i;
+            oldest = 0;
+        } else if (oldest != 0 && s->lru_tick < oldest) {
+            oldest = s->lru_tick;
+            victim = i;
+        }
+    }
+
+    panel_skin_t *s = &g_panel_cache[victim];
+    uint32_t *px = (uint32_t *)calloc((size_t)w * (size_t)h, sizeof(uint32_t));
+    if (!px) return NULL;
+
+    int x2 = w - 1, y2 = h - 1;
+    pix_stepped(px, w, 0, 0, x2, y2, thick ? 6 : 4, border_col);
+    pix_stepped(px, w, 2, 2, x2 - 2, y2 - 2, thick ? 4 : 2, 0xFA9404);
+    int i3 = thick ? 6 : 4;
+    pix_stepped(px, w, i3, i3, x2 - i3, y2 - i3, 2, 0xB35000);
+    int i4 = thick ? 10 : 6;
+    pix_fill(px, w, i4, i4, w - 2 * i4, h - 2 * i4, 0xFFDC9C6Cu);
+
+    int in = thick ? 12 : 8;
+    int ih = h - 2 * in;
+    int iw = w - 2 * in;
+    int mid = ih / 2;
+    for (int row = 0; row < ih; row++) {
+        uint32_t col;
+        if (row < mid) {
+            col = lerp_rgb(0xFFD47E, 0xF8C479, row, mid > 1 ? mid - 1 : 1);
+        } else {
+            int rem = ih - mid;
+            col = lerp_rgb(0xF8C479, 0xEEAB5E, row - mid, rem > 1 ? rem - 1 : 1);
+        }
+        uint32_t *dst = px + (in + row) * w + in;
+        for (int c = 0; c < iw; c++) dst[c] = col;
+    }
+
+    free(s->pixels);
+    s->w = w;
+    s->h = h;
+    s->thick = thick;
+    s->border_col = border_col;
+    s->lru_tick = g_panel_lru;
+    s->pixels = px;
+    memset(&s->dsc, 0, sizeof(s->dsc));
+    s->dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+    s->dsc.header.cf = LV_COLOR_FORMAT_ARGB8888;
+    s->dsc.header.w = (uint32_t)w;
+    s->dsc.header.h = (uint32_t)h;
+    s->dsc.header.stride = (uint32_t)(w * 4);
+    s->dsc.data_size = (uint32_t)(w * h * 4);
+    s->dsc.data = (const uint8_t *)px;
+    return &s->dsc;
+}
+
 static void draw_panel_cb(lv_event_t *e) {
     lv_obj_t *obj = lv_event_get_current_target(e);
     lv_layer_t *layer = lv_event_get_layer(e);
@@ -262,6 +377,15 @@ static void draw_panel_cb(lv_event_t *e) {
     lv_obj_get_coords(obj, &a);
 
     if (stardew()) {
+        int w = lv_area_get_width(&a), h = lv_area_get_height(&a);
+        const lv_image_dsc_t *skin = panel_skin_get(w, h, thick ? 1 : 0, g_theme.border);
+        if (skin) {
+            lv_draw_image_dsc_t id;
+            lv_draw_image_dsc_init(&id);
+            id.src = skin;
+            lv_draw_image(layer, &id, &a);
+            return;
+        }
         stepped_box(layer, a, thick ? 6 : 4, g_theme.border);
         stepped_box(layer, inset(a, 2), thick ? 4 : 2, 0xFA9404);
         stepped_box(layer, inset(a, thick ? 6 : 4), 2, 0xB35000);

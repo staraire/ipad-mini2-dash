@@ -38,6 +38,8 @@ overrides = {
     "LV_USE_DRAW_SW_ASM": "LV_DRAW_SW_ASM_NEON",
     "LV_USE_TINY_TTF": "1",
     "LV_TINY_TTF_FILE_SUPPORT": "1",
+    "LV_TINY_TTF_CACHE_GLYPH_CNT": "512",
+    "LV_TINY_TTF_CACHE_KERNING_CNT": "512",
     "LV_USE_TJPGD": "1",
     "LV_USE_FS_POSIX": "1",
     "LV_FS_POSIX_LETTER": "'A'",
@@ -56,7 +58,10 @@ for k, v in overrides.items():
     tpl, n = re.subn(rf"^(#define\s+{k}\s+).*$", rf"\g<1>{v}", tpl, flags=re.M)
     if n == 0:
         print(f"WARN: macro {k} not found in template")
-(CONF_DIR / "lv_conf.h").write_text(tpl, encoding="utf-8")
+conf_path = CONF_DIR / "lv_conf.h"
+if not conf_path.exists() or conf_path.read_text(encoding="utf-8") != tpl:
+    conf_path.write_text(tpl, encoding="utf-8")
+conf_mtime = conf_path.stat().st_mtime
 
 sources = sorted(SRC_DIR.glob("*.c"))
 for p in (LVGL_DIR / "src").rglob("*"):
@@ -90,7 +95,7 @@ def compile_one(src: pathlib.Path):
     is_app = src.is_relative_to(SRC_DIR)
     tag = "app_" + src.name if is_app else "lv_" + src.relative_to(LVGL_DIR).as_posix().replace("/", "_")
     out = OBJ_DIR / (tag + ".o")
-    if not is_app and out.exists() and out.stat().st_mtime >= src.stat().st_mtime:
+    if not is_app and out.exists() and out.stat().st_mtime >= src.stat().st_mtime and out.stat().st_mtime >= conf_mtime:
         return out, None
     res = subprocess.run(CFLAGS + ["-c", str(src), "-o", str(out)], capture_output=True, text=True)
     if res.returncode != 0:

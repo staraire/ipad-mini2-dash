@@ -20,6 +20,7 @@ static lv_obj_t *g_td_pill, *g_td_empty, *g_td_div[4], *g_td_row[4], *g_td_title
 static lv_obj_t *g_dev_temp, *g_dev_bat, *g_dev_mem, *g_dev_mem_bar, *g_dev_disk, *g_dev_cpu, *g_dev_cpu_bar, *g_dev_up;
 static const dash_state_t *g_last_st = NULL;
 static char g_last_wp[48] = "";
+static int g_home_dirty = 1;
 
 static void on_theme_click(lv_event_t *e) { (void)e; dash_send_cmd("{\"cmd\":\"cycle_theme\"}"); }
 static void on_gear_click(lv_event_t *e) { (void)e; ui_drawer_open(g_last_st); }
@@ -34,6 +35,7 @@ static void back_home_cb(lv_event_t *e) {
     (void)e;
     ui_pages_hide_all();
     lv_obj_remove_flag(g_home, LV_OBJ_FLAG_HIDDEN);
+    if (g_home_dirty && g_last_st) ui_apply_state(g_last_st);
 }
 
 static void build_home(lv_obj_t *scr) {
@@ -288,6 +290,13 @@ void ui_apply_state(const dash_state_t *st) {
             lv_obj_add_flag(g_bg_img, LV_OBJ_FLAG_HIDDEN);
         }
     }
+
+    if (ui_pages_active() != PAGE_HOME) {
+        g_home_dirty = 1;
+        ui_pages_update(st);
+        return;
+    }
+    g_home_dirty = 0;
 
     lv_label_set_text(g_ip, st->ip[0] ? st->ip : "--");
     lv_label_set_text(g_theme_lbl, st->theme_title[0] ? st->theme_title : "星露谷");
