@@ -5,7 +5,7 @@ from functools import lru_cache
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QIcon, QImage, QPixmap
 
-__all__ = ["stardew_junimo_icon", "stardew_gear_icon", "stardew_weather_pixmap"]
+__all__ = ["stardew_junimo_icon", "stardew_gear_icon", "stardew_weather_pixmap", "stardew_checkbox_pixmap"]
 
 _JUNIMO = (
     "...........####.....",
@@ -230,6 +230,56 @@ def _pixmap(key: str, size: int) -> QPixmap:
         size, size, Qt.AspectRatioMode.KeepAspectRatio,
         Qt.TransformationMode.FastTransformation,
     ))
+
+
+_CHECK_OFF = (
+    "bbbbbbbbb",
+    "bsssssssb",
+    "bsffffffb",
+    "bsffffffb",
+    "bsffffffb",
+    "bsffffffb",
+    "bsffffffb",
+    "bsffffffb",
+    "bbbbbbbbb",
+)
+
+_CHECK_ON = (
+    "bbbbbbbbb",
+    "bsssssssb",
+    "bsfffffgb",
+    "bsffffggb",
+    "bsgffggfb",
+    "bsggggffb",
+    "bsffggffb",
+    "bsffffffb",
+    "bbbbbbbbb",
+)
+
+_CHECK_PAL = {
+    "b": "#713713",
+    "s": "#C18A43",
+    "f": "#FFEBB1",
+    "g": "#388638",
+}
+
+
+@lru_cache(maxsize=32)
+def _checkbox_cached(checked: bool, size: int) -> QPixmap:
+    grid = _CHECK_ON if checked else _CHECK_OFF
+    image = QImage(9, 9, QImage.Format.Format_ARGB32)
+    image.fill(Qt.GlobalColor.transparent)
+    for y, row in enumerate(grid):
+        for x, ch in enumerate(row):
+            image.setPixelColor(x, y, QColor(_CHECK_PAL[ch]))
+    return QPixmap.fromImage(image.scaled(
+        size, size, Qt.AspectRatioMode.KeepAspectRatio,
+        Qt.TransformationMode.FastTransformation,
+    ))
+
+
+def stardew_checkbox_pixmap(checked: bool = False, size: int = 36) -> QPixmap:
+    return QPixmap(_checkbox_cached(bool(checked), size))
 
 
 def stardew_junimo_icon(size: int = 44) -> QIcon:

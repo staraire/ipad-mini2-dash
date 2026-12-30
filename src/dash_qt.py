@@ -851,7 +851,7 @@ class DashboardWindow(QWidget):
         self.wx_temp_lbl = make_label("--°", 152, bold=True, mono=True, center=True)
         self.wx_icon_lbl = QLabel()
         self.wx_icon_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.wx_icon_lbl.setFixedSize(128, 128)
+        self.wx_icon_lbl.setFixedSize(120, 120)
         hero.addWidget(self.wx_temp_lbl, 3)
         hero.addWidget(self.wx_icon_lbl)
         desc = QVBoxLayout()
@@ -879,7 +879,7 @@ class DashboardWindow(QWidget):
             top.setAlignment(Qt.AlignmentFlag.AlignCenter)
             top.setSpacing(18)
             icon = QLabel()
-            icon.setFixedSize(58, 58)
+            icon.setFixedSize(60, 60)
             icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
             top.addWidget(make_label(day, 28, "muted", bold=True))
             top.addWidget(icon)
@@ -930,7 +930,7 @@ class DashboardWindow(QWidget):
         summary.addWidget(self.ai_tok_summary, 1)
         summary.addWidget(self.ai_requests)
         layout.addLayout(summary)
-        self.ai_tok_bar = StackedBarWidget(20)
+        self.ai_tok_bar = StackedBarWidget(24)
         layout.addWidget(self.ai_tok_bar)
         return card
 
@@ -992,7 +992,7 @@ class DashboardWindow(QWidget):
             row.setSpacing(16)
             row.addWidget(make_label(name, 30, "muted"))
             if key in ("mem", "cpu"):
-                bar = QuotaBarWidget(16, role=tone)
+                bar = QuotaBarWidget(20, role=tone)
                 row.addWidget(bar, 1)
                 self.stat_bars[key] = bar
             value = make_label("--", 32, tone, bold=True, mono=True)
@@ -1716,7 +1716,7 @@ class DashboardWindow(QWidget):
         self.sunrise_lbl.setText(f"日出 {d.get('sunrise', '--:--')}")
         self.sunset_lbl.setText(f"日落 {d.get('sunset', '--:--')}")
         for index, (icon, temps) in enumerate(self.wx_mini):
-            self._forecast_day(index, icon, temps, 54)
+            self._forecast_day(index, icon, temps, 60)
 
     def _forecast_day(self, index, icon, temps, size):
         daily = (self.weather_data or {}).get("daily") or []
@@ -1985,6 +1985,13 @@ class DashboardWindow(QWidget):
             item = items[index]
             is_project = item["kind"] == "project"
             check.setVisible(not is_project)
+            if not is_project:
+                cb_pix = get_style(self.theme).checkbox_pixmap(False, 36)
+                if cb_pix is not None:
+                    check.setPixmap(cb_pix)
+                else:
+                    check.setPixmap(QPixmap())
+                    check.setText("☐")
             if is_project:
                 set_pill_style(badge, f"{item['done_count']}/{item['total_count']}", "PillReserved")
             elif item.get("total_count"):
