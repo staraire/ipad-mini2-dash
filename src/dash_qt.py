@@ -2037,13 +2037,18 @@ class DashboardWindow(QWidget):
         for btn in self.todo_complete_buttons:
             btn.setEnabled(can_complete)
 
-    def _todo_pill(self, label):
+    def _todo_pill(self, label, include_time=False):
         freshness = self.todo_snapshot["freshness"]
+        total = self.todo_snapshot["counts"]["total"]
         if freshness == "current":
-            set_pill_style(label, f"{self.todo_snapshot['counts']['total']} 项", "PillOnline")
+            hhmm = self.todo_snapshot.get("updated_hhmm")
+            text = f"在线 · {hhmm} · {total} 项" if (include_time and hhmm) else f"在线 · {total} 项"
+            set_pill_style(label, text, "PillOnline")
+        elif freshness == "cached":
+            set_pill_style(label, f"已缓存 · {total} 项", "PillCached")
         else:
             text, style = {
-                "cached": ("已缓存", "PillCached"), "unconfigured": ("未配置", "PillReserved"),
+                "unconfigured": ("未配置", "PillReserved"),
                 "offline": ("离线", "PillOffline"),
             }[freshness]
             set_pill_style(label, text, style)
@@ -2112,7 +2117,7 @@ class DashboardWindow(QWidget):
         if sc is not None and sc.state() != QScroller.State.Inactive:
             self._todo_render_pending = True
             return
-        self._todo_pill(self.todo_ov_pill)
+        self._todo_pill(self.todo_ov_pill, include_time=True)
         for key, btn in self.todo_tabs.items():
             object_name = "TabBtnActive" if key == self.todo_filter else "TabBtn"
             if btn.objectName() != object_name:

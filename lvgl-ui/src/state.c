@@ -323,6 +323,8 @@ int dash_state_load(dash_state_t *st, double *last_mtime) {
 
     /* todos */
     st->todo_count = json_int(buf, root_end, "todo_count", 0, NULL);
+    json_str(buf, root_end, "todo_freshness", st->todo_freshness, sizeof(st->todo_freshness));
+    json_str(buf, root_end, "todo_updated", st->todo_updated, sizeof(st->todo_updated));
     const char *ta = find_key(buf, root_end, "todos");
     const char *te = ta ? match_brace(ta, '[', ']') : NULL;
     if (ta && te) {

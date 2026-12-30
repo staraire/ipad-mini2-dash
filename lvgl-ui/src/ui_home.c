@@ -383,7 +383,16 @@ void ui_apply_state(const dash_state_t *st) {
     const dash_ai_win_t *today = &st->win[0];
     ui_token_bar_set(g_ai_tokens, today->inp_n, today->out_n, today->cr_n, today->cw_n);
 
-    snprintf(buf, sizeof(buf), "%d 项", st->todo_count);
+    if (strcmp(st->todo_freshness, "current") == 0) {
+        snprintf(buf, sizeof(buf), "在线 · %d 项", st->todo_count);
+        ui_pill_set_role(g_td_pill, UI_ROLE_ONLINE);
+    } else if (strcmp(st->todo_freshness, "cached") == 0) {
+        snprintf(buf, sizeof(buf), "已缓存 · %d 项", st->todo_count);
+        ui_pill_set_role(g_td_pill, UI_ROLE_CACHED);
+    } else {
+        snprintf(buf, sizeof(buf), "离线");
+        ui_pill_set_role(g_td_pill, UI_ROLE_OFFLINE);
+    }
     lv_label_set_text(g_td_pill, buf);
     if (st->todo_shown > 0) lv_obj_add_flag(g_td_empty, LV_OBJ_FLAG_HIDDEN);
     else lv_obj_remove_flag(g_td_empty, LV_OBJ_FLAG_HIDDEN);

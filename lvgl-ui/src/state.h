@@ -154,6 +154,8 @@ typedef struct {
     dash_todo_t todos[DASH_MAX_TODOS];
     int todo_count;
     int todo_shown;
+    char todo_freshness[16];
+    char todo_updated[16];
 
     char ip[32];
     char dev_temp[24];

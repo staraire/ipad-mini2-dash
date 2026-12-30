@@ -103,10 +103,17 @@ static void on_td_tab(lv_event_t *e) {
     if (g_last_st) rebuild_todo_list(g_last_st);
 }
 
+static void on_td_refresh(lv_event_t *e) {
+    (void)e;
+    dash_send_cmd("{\"cmd\":\"refresh_todos\"}");
+}
+
 static void build_todo_ov(lv_obj_t *scr) {
     lv_obj_t *hdr = NULL;
     g_td_ov = ui_overlay_shell_create(scr, "待办事项", g_back_cb, &hdr, NULL);
-    g_td_pill = ui_pill_create(hdr, "0 项", g_f14, UI_ROLE_ONLINE);
+    g_td_pill = ui_pill_create(hdr, "离线", g_f14, UI_ROLE_OFFLINE);
+    lv_obj_t *rbtn = ui_btn_create(hdr, "刷新", g_f14, 68, 32, UI_BTN_NORMAL);
+    lv_obj_add_event_cb(rbtn, on_td_refresh, LV_EVENT_CLICKED, NULL);
 
     lv_obj_t *tabs = ui_row_create(g_td_ov, 36, 8);
     lv_obj_set_flex_align(tabs, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -787,7 +794,19 @@ void ui_pages_update(const dash_state_t *st) {
 
     /* Todo */
     if (g_active == PAGE_TODO) {
-        snprintf(buf, sizeof(buf), "%d 项", st->todo_count);
+        if (strcmp(st->todo_freshness, "current") == 0) {
+            if (st->todo_updated[0])
+                snprintf(buf, sizeof(buf), "在线 · %s · %d 项", st->todo_updated, st->todo_count);
+            else
+                snprintf(buf, sizeof(buf), "在线 · %d 项", st->todo_count);
+            ui_pill_set_role(g_td_pill, UI_ROLE_ONLINE);
+        } else if (strcmp(st->todo_freshness, "cached") == 0) {
+            snprintf(buf, sizeof(buf), "已缓存 · %d 项", st->todo_count);
+            ui_pill_set_role(g_td_pill, UI_ROLE_CACHED);
+        } else {
+            snprintf(buf, sizeof(buf), "离线");
+            ui_pill_set_role(g_td_pill, UI_ROLE_OFFLINE);
+        }
         lv_label_set_text(g_td_pill, buf);
         uint32_t sig = calc_todo_sig(st);
         if (!g_td_has_sig || sig != g_td_sig) { g_td_has_sig = 1; g_td_sig = sig; rebuild_todo_list(st); }

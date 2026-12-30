@@ -26,10 +26,13 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 from dash_modules.holidays import day_holiday_info, lunar_full_text, next_major_countdown, upcoming_holidays
+from dash_modules.mcp_todos import fetch_todos, load_mcp_config
 from dash_modules.theme import THEMES, fmt_cost, fmt_reset_ts, fmt_tokens, get_theme
 
 BASE_DIR = "/opt/ipad-dash"
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
+SECRETS_PATH = os.path.join(BASE_DIR, "secrets.json")
+TODO_REFRESH_SEC = 5 * 60
 STATE_PATH = "/tmp/ipad-dash-state.json"
 AI_CACHE_FILE = "/tmp/ipad-dash-ai-usage.json"
 TODO_CACHE_FILE = "/tmp/ipad-dash-todos.json"
@@ -209,7 +212,12 @@ class Backend:
         self.config["theme"] = self.theme.name
 
         self.ai_data = load_json(AI_CACHE_FILE)
-        self.todos = self._normalize_todos(load_json(PUSHED_TODO_CACHE_FILE) or load_json(TODO_CACHE_FILE))
+        raw_todos = load_json(PUSHED_TODO_CACHE_FILE) or load_json(TODO_CACHE_FILE)
+        self.todos = self._normalize_todos(raw_todos)
+        self.todo_freshness = "cached" if self.todos else "offline"
+        self.todo_updated = str(raw_todos.get("updated_hhmm") or "") if isinstance(raw_todos, dict) else ""
+        self.last_todo_try = 0.0
+        self._todo_busy = threading.Lock()
         self.weather = None
         self.weather_freshness = "loading"
         self.last_weather_try = 0.0
@@ -413,6 +421,32 @@ class Backend:
             print(f"[backend] weather fetch error: {exc}", flush=True)
             with self.lock:
                 self.weather_freshness = "cached" if self.weather else "offline"
+
+    def fetch_todos_mcp(self):
+        if not self._todo_busy.acquire(blocking=False):
+            return
+        try:
+            cfg = load_mcp_config(SECRETS_PATH)
+            if not cfg:
+                with self.lock:
+                    self.todo_freshness = "cached" if self.todos else "offline"
+                return
+            tz_off = int(self.config.get("tz_offset", 8))
+            snapshot = fetch_todos(cfg, tz_offset=tz_off)
+            save_json_atomic(TODO_CACHE_FILE, snapshot)
+            cleaned = self._normalize_todos(snapshot)
+            with self.lock:
+                self.todos = cleaned
+                self.todo_freshness = "current"
+                self.todo_updated = str(snapshot.get("updated_hhmm") or "")
+            self.write_state()
+            print(f"[backend] mcp todos synced: {len(cleaned)} items", flush=True)
+        except Exception as exc:
+            print(f"[backend] mcp todos fetch error: {exc}", flush=True)
+            with self.lock:
+                self.todo_freshness = "cached" if self.todos else "offline"
+        finally:
+            self._todo_busy.release()
 
     def _ai_online(self) -> bool:
         d = self.ai_data
@@ -619,6 +653,8 @@ class Backend:
                 },
                 "todos": self.todos[:24],
                 "todo_count": len(self.todos),
+                "todo_freshness": self.todo_freshness,
+                "todo_updated": self.todo_updated,
                 "device": {
                     "ip": self.ip_str, "temp": bat_temp, "bat_pct": cap_i,
                     "bat_charging": bat_status == "Charging", "bat_online": bat_online,
@@ -648,7 +684,7 @@ class Backend:
                 "ai_usage_online": self._ai_online(),
                 "ai_last_push": (self.ai_data or {}).get("received_epoch") if isinstance(self.ai_data, dict) else None,
                 "quota_pools": len((self.ai_data or {}).get("quotas") or []) if isinstance(self.ai_data, dict) else 0,
-                "todo_freshness": "cached" if self.todos else "offline",
+                "todo_freshness": self.todo_freshness,
                 "todo_count": len(self.todos),
             }
 
@@ -660,6 +696,8 @@ class Backend:
             self.set_theme(str(cmd_obj["theme"]))
         elif action == "refresh_weather":
             threading.Thread(target=self._refresh_weather_now, daemon=True).start()
+        elif action == "refresh_todos":
+            threading.Thread(target=self.fetch_todos_mcp, daemon=True).start()
         elif action == "set_city" and cmd_obj.get("city"):
             with self.lock:
                 self.config["weather_city"] = str(cmd_obj["city"])
@@ -807,8 +845,11 @@ class Backend:
                     return
                 if path == "/v1/todos":
                     cleaned = backend._normalize_todos(body)
+                    tz = timezone(timedelta(hours=int(backend.config.get("tz_offset", 8))))
                     with backend.lock:
                         backend.todos = cleaned
+                        backend.todo_freshness = "current"
+                        backend.todo_updated = datetime.now(tz).strftime("%H:%M")
                     save_json_atomic(PUSHED_TODO_CACHE_FILE, cleaned)
                     backend.write_state()
                     self._send(200, {"ok": True, "count": len(cleaned)})
@@ -841,6 +882,8 @@ class Backend:
         self.write_state()
         threading.Thread(target=self._refresh_weather_now, daemon=True).start()
         self.last_weather_try = time.monotonic()
+        threading.Thread(target=self.fetch_todos_mcp, daemon=True).start()
+        self.last_todo_try = time.monotonic()
 
         while self.running:
             self._sample_cpu()
@@ -853,6 +896,9 @@ class Backend:
             if now_m - self.last_weather_try >= 20 * 60:
                 self.last_weather_try = now_m
                 threading.Thread(target=self._refresh_weather_now, daemon=True).start()
+            if now_m - self.last_todo_try >= TODO_REFRESH_SEC:
+                self.last_todo_try = now_m
+                threading.Thread(target=self.fetch_todos_mcp, daemon=True).start()
             self.write_state()
             time.sleep(1.0)
 

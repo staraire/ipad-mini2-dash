@@ -9,10 +9,6 @@ from datetime import datetime, timedelta, timezone
 from itertools import count
 from pathlib import PurePosixPath
 
-from PyQt6.QtCore import QObject, pyqtSignal
-
-from .http_api import TODO_CACHE_FILE, load_tmp_json, save_tmp_json
-
 
 MCP_DEFAULTS = {
     "vault": "",
@@ -381,72 +377,83 @@ def complete_journal_task(cfg, path, raw_line, tz_offset=8):
         raise RuntimeError("MCP did not replace the journal task")
 
 
-class TodoWorker(QObject):
-    todos_updated = pyqtSignal(dict)
-    todo_error = pyqtSignal(str)
-    todo_completed = pyqtSignal(bool, str)
+def __getattr__(name):
+    if name != "TodoWorker":
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        cached = load_tmp_json(TODO_CACHE_FILE)
-        self.snapshot = (
-            {**cached, "freshness": "cached"}
-            if isinstance(cached, dict) and isinstance(cached.get("counts"), dict)
-            and all(isinstance(cached.get(key), list) for key in ("journal_items", "project_items"))
-            else None
-        )
-        self._busy = threading.Lock()
+    from PyQt6.QtCore import QObject, pyqtSignal
 
-    def fetch_async(self, cfg, tz_offset=8):
-        if not self._busy.acquire(blocking=False):
-            return False
-        threading.Thread(target=self._fetch, args=(cfg, tz_offset), daemon=True).start()
-        return True
+    from .http_api import TODO_CACHE_FILE, load_tmp_json, save_tmp_json
 
-    def _fetch(self, cfg, tz_offset):
-        failed = False
-        try:
-            self.snapshot = fetch_todos(cfg, tz_offset)
-            save_tmp_json(TODO_CACHE_FILE, self.snapshot)
-        except Exception:
-            failed = True
-            if self.snapshot is not None:
-                self.snapshot = {**self.snapshot, "freshness": "cached"}
-        finally:
-            snapshot = self.snapshot
-            self._busy.release()
+    class TodoWorker(QObject):
+        todos_updated = pyqtSignal(dict)
+        todo_error = pyqtSignal(str)
+        todo_completed = pyqtSignal(bool, str)
 
-        if snapshot is not None:
-            self.todos_updated.emit(snapshot)
-        if failed:
-            self.todo_error.emit("待办同步失败")
+        def __init__(self, parent=None):
+            super().__init__(parent)
+            cached = load_tmp_json(TODO_CACHE_FILE)
+            self.snapshot = (
+                {**cached, "freshness": "cached"}
+                if isinstance(cached, dict) and isinstance(cached.get("counts"), dict)
+                and all(isinstance(cached.get(key), list) for key in ("journal_items", "project_items"))
+                else None
+            )
+            self._busy = threading.Lock()
 
-    def complete_async(self, cfg, path, raw_line, tz_offset=8):
-        if not self._busy.acquire(blocking=False):
-            return False
-        threading.Thread(target=self._complete, args=(cfg, path, raw_line, tz_offset), daemon=True).start()
-        return True
+        def fetch_async(self, cfg, tz_offset=8):
+            if not self._busy.acquire(blocking=False):
+                return False
+            threading.Thread(target=self._fetch, args=(cfg, tz_offset), daemon=True).start()
+            return True
 
-    def _complete(self, cfg, path, raw_line, tz_offset):
-        success = False
-        snapshot = None
-        try:
-            complete_journal_task(cfg, path, raw_line, tz_offset)
-            success = True
-            if self.snapshot is not None:
-                projects = self.snapshot["project_items"]
-                journal = [
-                    item for item in self.snapshot["journal_items"]
-                    if (item["path"], item["raw_line"]) != (path, raw_line)
-                ]
-                snapshot = {**self.snapshot, "journal_items": journal, "counts": _todo_counts(journal, projects)}
-                self.snapshot = snapshot
-                save_tmp_json(TODO_CACHE_FILE, snapshot)
-        except Exception:
-            pass
-        finally:
-            self._busy.release()
+        def _fetch(self, cfg, tz_offset):
+            failed = False
+            try:
+                self.snapshot = fetch_todos(cfg, tz_offset)
+                save_tmp_json(TODO_CACHE_FILE, self.snapshot)
+            except Exception:
+                failed = True
+                if self.snapshot is not None:
+                    self.snapshot = {**self.snapshot, "freshness": "cached"}
+            finally:
+                snapshot = self.snapshot
+                self._busy.release()
 
-        if snapshot is not None:
-            self.todos_updated.emit(snapshot)
-        self.todo_completed.emit(success, "已完成" if success else "提交失败，请刷新后重试")
+            if snapshot is not None:
+                self.todos_updated.emit(snapshot)
+            if failed:
+                self.todo_error.emit("待办同步失败")
+
+        def complete_async(self, cfg, path, raw_line, tz_offset=8):
+            if not self._busy.acquire(blocking=False):
+                return False
+            threading.Thread(target=self._complete, args=(cfg, path, raw_line, tz_offset), daemon=True).start()
+            return True
+
+        def _complete(self, cfg, path, raw_line, tz_offset):
+            success = False
+            snapshot = None
+            try:
+                complete_journal_task(cfg, path, raw_line, tz_offset)
+                success = True
+                if self.snapshot is not None:
+                    projects = self.snapshot["project_items"]
+                    journal = [
+                        item for item in self.snapshot["journal_items"]
+                        if (item["path"], item["raw_line"]) != (path, raw_line)
+                    ]
+                    snapshot = {**self.snapshot, "journal_items": journal, "counts": _todo_counts(journal, projects)}
+                    self.snapshot = snapshot
+                    save_tmp_json(TODO_CACHE_FILE, snapshot)
+            except Exception:
+                pass
+            finally:
+                self._busy.release()
+
+            if snapshot is not None:
+                self.todos_updated.emit(snapshot)
+            self.todo_completed.emit(success, "已完成" if success else "提交失败，请刷新后重试")
+
+    globals()["TodoWorker"] = TodoWorker
+    return TodoWorker
