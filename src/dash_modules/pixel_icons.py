@@ -5,7 +5,13 @@ from functools import lru_cache
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QIcon, QImage, QPixmap
 
-__all__ = ["stardew_junimo_icon", "stardew_gear_icon", "stardew_weather_pixmap", "stardew_checkbox_pixmap"]
+__all__ = [
+    "stardew_junimo_icon",
+    "stardew_gear_icon",
+    "stardew_weather_pixmap",
+    "stardew_checkbox_pixmap",
+    "stardew_digit_pixmap",
+]
 
 _JUNIMO = (
     "...........####.....",
@@ -280,6 +286,228 @@ def _checkbox_cached(checked: bool, size: int) -> QPixmap:
 
 def stardew_checkbox_pixmap(checked: bool = False, size: int = 36) -> QPixmap:
     return QPixmap(_checkbox_cached(bool(checked), size))
+
+
+_DIGITS = {
+    "0": (
+        ".######.",
+        "########",
+        "###..###",
+        "##....##",
+        "##....##",
+        "##....##",
+        "##....##",
+        "##....##",
+        "###..###",
+        "########",
+        ".######.",
+    ),
+    "1": (
+        "...###..",
+        "..####..",
+        ".#####..",
+        "###.##..",
+        "....##..",
+        "....##..",
+        "....##..",
+        "....##..",
+        "....##..",
+        ".######.",
+        ".######.",
+    ),
+    "2": (
+        ".######.",
+        "########",
+        "##...###",
+        ".....###",
+        "....###.",
+        "...###..",
+        "..###...",
+        ".###....",
+        "###.....",
+        "########",
+        "########",
+    ),
+    "3": (
+        ".######.",
+        "########",
+        "##...###",
+        ".....###",
+        "..#####.",
+        "..#####.",
+        ".....###",
+        ".....###",
+        "##...###",
+        "########",
+        ".######.",
+    ),
+    "4": (
+        "....###.",
+        "...####.",
+        "..#####.",
+        ".###.##.",
+        "###..##.",
+        "##...##.",
+        "########",
+        "########",
+        ".....##.",
+        ".....##.",
+        ".....##.",
+    ),
+    "5": (
+        "########",
+        "########",
+        "##......",
+        "##......",
+        "#######.",
+        "########",
+        ".....###",
+        ".....###",
+        "##...###",
+        "########",
+        ".######.",
+    ),
+    "6": (
+        "..#####.",
+        ".######.",
+        "###.....",
+        "##......",
+        "#######.",
+        "########",
+        "##...###",
+        "##...###",
+        "##...###",
+        "########",
+        ".######.",
+    ),
+    "7": (
+        "########",
+        "########",
+        ".....###",
+        "....###.",
+        "....###.",
+        "...###..",
+        "...###..",
+        "..###...",
+        "..###...",
+        "..###...",
+        "..###...",
+    ),
+    "8": (
+        ".######.",
+        "########",
+        "##...###",
+        "##...###",
+        ".######.",
+        ".######.",
+        "##...###",
+        "##...###",
+        "##...###",
+        "########",
+        ".######.",
+    ),
+    "9": (
+        ".######.",
+        "########",
+        "##...###",
+        "##...###",
+        "##...###",
+        "########",
+        ".#######",
+        ".....###",
+        "....###.",
+        ".#####..",
+        ".####...",
+    ),
+    ":": (
+        "....",
+        "....",
+        ".##.",
+        ".##.",
+        "....",
+        "....",
+        "....",
+        ".##.",
+        ".##.",
+        "....",
+        "....",
+    ),
+    "°": (
+        ".###.",
+        "##.##",
+        "##.##",
+        ".###.",
+        ".....",
+        ".....",
+        ".....",
+        ".....",
+        ".....",
+        ".....",
+        ".....",
+    ),
+    "-": (
+        "......",
+        "......",
+        "......",
+        "......",
+        "######",
+        "######",
+        "......",
+        "......",
+        "......",
+        "......",
+        "......",
+    ),
+    " ": (
+        "...",
+        "...",
+        "...",
+        "...",
+        "...",
+        "...",
+        "...",
+        "...",
+        "...",
+        "...",
+        "...",
+    ),
+}
+
+
+@lru_cache(maxsize=256)
+def _digit_cached(text: str, scale: int, fg: str, shadow: str) -> QPixmap:
+    glyphs = [_DIGITS.get(ch, _DIGITS[" "]) for ch in text]
+    if not glyphs:
+        return QPixmap()
+    gap = 1
+    gw = sum(len(g[0]) for g in glyphs) + gap * (len(glyphs) - 1) + 1
+    gh = 12
+    image = QImage(gw, gh, QImage.Format.Format_ARGB32)
+    image.fill(Qt.GlobalColor.transparent)
+    fg_c = QColor(fg)
+    sh_c = QColor(shadow)
+    cx = 0
+    for g in glyphs:
+        for y, row in enumerate(g):
+            for x, ch in enumerate(row):
+                if ch == "#":
+                    image.setPixelColor(cx + x + 1, y + 1, sh_c)
+        cx += len(g[0]) + gap
+    cx = 0
+    for g in glyphs:
+        for y, row in enumerate(g):
+            for x, ch in enumerate(row):
+                if ch == "#":
+                    image.setPixelColor(cx + x, y, fg_c)
+        cx += len(g[0]) + gap
+    return QPixmap.fromImage(image.scaled(
+        gw * scale, gh * scale, Qt.AspectRatioMode.IgnoreAspectRatio,
+        Qt.TransformationMode.FastTransformation,
+    ))
+
+
+def stardew_digit_pixmap(text: str, scale: int = 12, fg: str = "#3A1708", shadow: str = "#D48E28") -> QPixmap:
+    return QPixmap(_digit_cached(str(text), int(scale), fg, shadow))
 
 
 def stardew_junimo_icon(size: int = 44) -> QIcon:

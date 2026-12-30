@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (
 from .holidays import day_holiday_info, lunar_full_text, upcoming_holidays
 from .theme import C_TEXT, FONT_MONO, get_theme
 from .theme_styles import get_style
+from .widgets import StyledCard
 
 WEEKDAYS_CN = ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"]
 
@@ -100,10 +101,10 @@ class CalendarDayCell(QWidget):
             border_c.setAlpha(70)
             border_w = 1.0
 
-        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         rad, bg_ov, border_ov, bw_ov = get_style(t).calendar_cell_style(
             t, self.in_month, self.is_today, self.is_selected
         )
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, rad > 0.0)
         if bg_ov is not None:
             bg = bg_ov
         if border_ov is not None:
@@ -112,7 +113,10 @@ class CalendarDayCell(QWidget):
             border_w = bw_ov
         p.setBrush(bg)
         p.setPen(QPen(border_c, border_w))
-        p.drawRoundedRect(r, rad, rad)
+        if rad == 0.0:
+            p.drawRect(r)
+        else:
+            p.drawRoundedRect(r, rad, rad)
 
         # Solar day number color
         is_weekend = self.day_date.weekday() >= 5
@@ -125,7 +129,7 @@ class CalendarDayCell(QWidget):
         else:
             num_color = QColor(t.text)
 
-        fn = QFont("DejaVu Sans Mono")
+        fn = QFont("DejaVu Serif" if rad == 0.0 else "DejaVu Sans Mono")
         fn.setPixelSize(52)
         fn.setBold(True)
         p.setFont(fn)
@@ -143,7 +147,10 @@ class CalendarDayCell(QWidget):
             bf.setAlpha(38)
             p.setBrush(bf)
             p.setPen(QPen(bc, 1.4))
-            p.drawRoundedRect(QRectF(bx, by, 40, 30), 8, 8)
+            if rad == 0.0:
+                p.drawRect(QRectF(bx, by, 40, 30))
+            else:
+                p.drawRoundedRect(QRectF(bx, by, 40, 30), 8, 8)
             fb = QFont("WenQuanYi Zen Hei")
             fb.setPixelSize(19)
             fb.setBold(True)
@@ -155,7 +162,10 @@ class CalendarDayCell(QWidget):
         if self.todo_count > 0:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(t.purple))
-            p.drawEllipse(QRectF(14, 16, 14, 14))
+            if rad == 0.0:
+                p.drawRect(QRectF(14, 16, 12, 12))
+            else:
+                p.drawEllipse(QRectF(14, 16, 14, 14))
 
         # Subtitle: holiday > solar term > lunar day
         sub = self.info.get("subtitle", "")
@@ -257,8 +267,7 @@ class CalendarOverlay(QFrame):
         body.setSpacing(22)
 
         # Left: 6x7 Month Grid card
-        grid_card = QFrame()
-        grid_card.setObjectName("Card")
+        grid_card = StyledCard("Card")
         gl = QVBoxLayout(grid_card)
         gl.setContentsMargins(22, 20, 22, 22)
         gl.setSpacing(12)
@@ -288,8 +297,7 @@ class CalendarOverlay(QFrame):
         side.setSpacing(20)
 
         # 1. Selected date hero card
-        hero_card = QFrame()
-        hero_card.setObjectName("CardAlt")
+        hero_card = StyledCard("CardAlt")
         hl = QVBoxLayout(hero_card)
         hl.setContentsMargins(28, 24, 28, 24)
         hl.setSpacing(10)
@@ -315,8 +323,7 @@ class CalendarOverlay(QFrame):
         side.addWidget(hero_card, 4)
 
         # 2. Selected day todos
-        todo_card = QFrame()
-        todo_card.setObjectName("Card")
+        todo_card = StyledCard("Card")
         tl = QVBoxLayout(todo_card)
         tl.setContentsMargins(26, 20, 26, 20)
         tl.setSpacing(10)
@@ -327,8 +334,7 @@ class CalendarOverlay(QFrame):
         side.addWidget(todo_card, 2)
 
         # 3. Upcoming holidays countdown
-        hol_card = QFrame()
-        hol_card.setObjectName("Card")
+        hol_card = StyledCard("Card")
         fcl = QVBoxLayout(hol_card)
         fcl.setContentsMargins(26, 20, 26, 22)
         fcl.setSpacing(12)

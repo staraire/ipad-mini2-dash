@@ -63,10 +63,10 @@ THEMES = {
                        "#27496b", "#162638", "#e6f2ff", "#8ab0cc", "#5b7b96",
                        "#38bdf8", "#ff6a00", "#22c55e", "#f59e0b", "#ef4444",
                        wallpaper="wandering_earth.jpg", card_alpha=208, style="ueg"),
-    "stardew": Theme("stardew", "星露谷", "#1f1722", "#f8d88e", "#ecc16e",
-                     "#c8742b", "#e0b56a", "#3a1d0b", "#6e4523", "#8c5f36",
-                     "#c95b22", "#c95b22", "#2e7d32", "#d98628", "#c94a38",
-                     wallpaper="stardew_valley.jpg", card_alpha=252, style="stardew"),
+    "stardew": Theme("stardew", "星露谷", "#2B160B", "#FFD362", "#F2B442",
+                     "#C8742B", "#D99832", "#3A1708", "#5E3112", "#7A441C",
+                     "#C95B22", "#C95B22", "#2E7D32", "#D98628", "#C94A38",
+                     wallpaper="stardew_valley.jpg", card_alpha=254, style="stardew"),
 }
 
 
@@ -104,6 +104,8 @@ def build_qss(theme):
     topbar_qss = spec["topbar_qss"]
     btn_extra = spec["btn_extra"]
     extra_qss = spec["extra_qss"]
+    font_cn = spec.get("font_cn", FONT_CN)
+    font_mono = spec.get("font_mono", FONT_MONO)
     sub_bg = hex_rgba(t.inner, min(240, t.card_alpha)) if t.wallpaper else t.inner
     tones = "".join(
         f'QLabel[tone="{role}"] {{ color: {getattr(t, role)}; }}\n'
@@ -116,7 +118,7 @@ def build_qss(theme):
                            ("PillCached", "amber"), ("PillReserved", "purple"), ("BadgePill", "sky"))
     )
     return f"""
-QWidget {{ font-family: {FONT_CN}; font-size: 28px; color: {t.text}; }}
+QWidget {{ font-family: {font_cn}; font-size: 28px; color: {t.text}; }}
 #CentralWidget {{ background: {central_bg}; border: none; }}
 QFrame#DetailOverlay, QGraphicsView {{ background: {t.bg}; border: none; }}
 {topbar_qss}
@@ -173,7 +175,7 @@ QPushButton#TabBtnActive {{
 QPushButton#CalDay, QPushButton#CalDayMuted, QPushButton#CalDayWeekend,
 QPushButton#CalDayToday, QPushButton#CalDaySelected, QPushButton#CalDayTodaySelected {{
     min-height: 0px; padding: 6px; border-radius: 18px; border-width: 2px;
-    font-family: {FONT_MONO}; font-size: 32px; font-weight: 700;
+    font-family: {font_mono}; font-size: 32px; font-weight: 700;
 }}
 QPushButton#CalDay {{ background: {t.inner}; color: {t.text}; border-color: {t.border}; }}
 QPushButton#CalDayMuted {{ background: {t.bg}; color: {t.dim}; border-color: transparent; font-weight: 500; }}

@@ -94,6 +94,7 @@ from dash_modules.widgets import (
     RingGauge,
     SparklineWidget,
     StackedBarWidget,
+    StyledCard,
     StyledSubCard,
     Themed,
     ToggleSwitch,
@@ -742,6 +743,8 @@ class DashboardWindow(QWidget):
         self._render_weather_card()
         self._render_weather_overlay()
         self._render_todos()
+        if hasattr(self, "hh_lbl"):
+            self.update_clock()
         self.theme_changed.emit(theme)
 
     # Each span includes its internal gutters, just like a 12-column grid.
@@ -865,7 +868,7 @@ class DashboardWindow(QWidget):
         hero.addLayout(desc, 2)
         layout.addLayout(hero, 1)
 
-        self.wx_meta_lbl = make_label("", 30, "muted", center=True)
+        self.wx_meta_lbl = make_label("", 38, "text", bold=True, center=True)
         layout.addWidget(self.wx_meta_lbl)
         strip = QHBoxLayout()
         strip.setSpacing(14)
@@ -1103,8 +1106,7 @@ class DashboardWindow(QWidget):
         hdr.addWidget(ref_btn)
 
         # Current summary card
-        cur_card = QFrame()
-        cur_card.setObjectName("CardAlt")
+        cur_card = StyledCard("CardAlt")
         cl = QHBoxLayout(cur_card)
         cl.setContentsMargins(26, 26, 26, 26)
         cl.setSpacing(20)
@@ -1153,8 +1155,7 @@ class DashboardWindow(QWidget):
         lay.addLayout(fc_row, 1)
 
         # City switcher
-        city_card = QFrame()
-        city_card.setObjectName("Card")
+        city_card = StyledCard("Card")
         ccl = QVBoxLayout(city_card)
         ccl.setContentsMargins(26, 26, 26, 26)
         ccl.setSpacing(18)
@@ -1194,8 +1195,7 @@ class DashboardWindow(QWidget):
         pools_row.setSpacing(20)
         self.ai_ov_pools = []
         for slot_name in DEFAULT_POOL_SLOTS:
-            pc = QFrame()
-            pc.setObjectName("Card")
+            pc = StyledCard("Card")
             pl = QVBoxLayout(pc)
             pl.setContentsMargins(26, 26, 26, 26)
             pl.setSpacing(14)
@@ -1239,8 +1239,7 @@ class DashboardWindow(QWidget):
         lay.addLayout(pools_row)
 
         # Section 2: Token Usage (Period tabs + Summary + Bar Chart + Tool List)
-        tok_card = QFrame()
-        tok_card.setObjectName("Card")
+        tok_card = StyledCard("Card")
         tl = QVBoxLayout(tok_card)
         tl.setContentsMargins(26, 26, 26, 26)
         tl.setSpacing(18)
@@ -1322,8 +1321,7 @@ class DashboardWindow(QWidget):
         top_row.setSpacing(20)
 
         # Gauges card
-        gc = QFrame()
-        gc.setObjectName("Card")
+        gc = StyledCard("Card")
         gl = QVBoxLayout(gc)
         gl.setContentsMargins(26, 26, 26, 26)
         gt = make_label("实时资源占用", 32, "muted", bold=True)
@@ -1337,8 +1335,7 @@ class DashboardWindow(QWidget):
         top_row.addWidget(gc, 1)
 
         # Sparkline card
-        spc = QFrame()
-        spc.setObjectName("Card")
+        spc = StyledCard("Card")
         sl = QVBoxLayout(spc)
         sl.setContentsMargins(26, 26, 26, 26)
         sh = QHBoxLayout()
@@ -1362,8 +1359,7 @@ class DashboardWindow(QWidget):
         lay.addLayout(top_row, 3)
 
         # Hardware details card
-        hwc = QFrame()
-        hwc.setObjectName("Card")
+        hwc = StyledCard("Card")
         hwl = QGridLayout(hwc)
         hwl.setContentsMargins(26, 26, 26, 26)
         hwl.setSpacing(20)
@@ -1709,7 +1705,13 @@ class DashboardWindow(QWidget):
         set_pill_style(self.wx_pill, text, style)
         weather_icon(self.wx_icon_lbl, d, self.theme, 120)
         temp = d.get("temp")
-        self.wx_temp_lbl.setText(f"{temp}°" if temp is not None else "--°")
+        temp_str = f"{temp}°" if temp is not None else "--°"
+        temp_pix = get_style(self.theme).big_digit_pixmap(temp_str, 11) if temp is not None else None
+        if temp_pix is not None:
+            self.wx_temp_lbl.setPixmap(temp_pix)
+        else:
+            self.wx_temp_lbl.setPixmap(QPixmap())
+            self.wx_temp_lbl.setText(temp_str)
         self.wx_desc_lbl.setText(d.get("desc", "暂不可达" if state == "offline" else "读取中"))
         self.wx_updated_lbl.setText(f"更新 {d['updated_hhmm']}" if d.get("updated_hhmm") else "Open-Meteo")
         feels, humidity, wind = (d[k] if d.get(k) is not None else "--"
@@ -2057,8 +2059,7 @@ class DashboardWindow(QWidget):
         self._update_todo_controls()
 
     def _todo_detail_row(self, item):
-        card = QFrame()
-        card.setObjectName("Card")
+        card = StyledCard("Card")
         layout = card_layout(card)
         header = QHBoxLayout()
         header.setSpacing(20)
@@ -2237,9 +2238,23 @@ class DashboardWindow(QWidget):
     def update_clock(self):
         tz = timezone(timedelta(hours=self._tz_offset()))
         now = datetime.now(tz)
-        self.hh_lbl.setText(now.strftime("%H"))
-        self.mm_lbl.setText(now.strftime("%M"))
-        self.ss_lbl.setText(now.strftime("%S"))
+        hh_s, mm_s, ss_s = now.strftime("%H"), now.strftime("%M"), now.strftime("%S")
+        st = get_style(self.theme)
+        hh_pix = st.big_digit_pixmap(hh_s, 16)
+        if hh_pix is not None:
+            self.hh_lbl.setPixmap(hh_pix)
+            self.colon_lbl.setPixmap(st.big_digit_pixmap(":", 16, role="sky"))
+            self.mm_lbl.setPixmap(st.big_digit_pixmap(mm_s, 16))
+            self.ss_lbl.setPixmap(st.big_digit_pixmap(ss_s, 8, role="sky"))
+        else:
+            self.hh_lbl.setPixmap(QPixmap())
+            self.colon_lbl.setPixmap(QPixmap())
+            self.mm_lbl.setPixmap(QPixmap())
+            self.ss_lbl.setPixmap(QPixmap())
+            self.hh_lbl.setText(hh_s)
+            self.colon_lbl.setText(":")
+            self.mm_lbl.setText(mm_s)
+            self.ss_lbl.setText(ss_s)
         self.date_lbl.setText(f"{now.year}年{now.month}月{now.day}日")
         self.weekday_lbl.setText(WEEKDAYS_CN[now.weekday()])
         d = now.date()

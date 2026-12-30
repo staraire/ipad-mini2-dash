@@ -26,15 +26,12 @@ def pixel_font(size, bold=False, mono=False):
     return font
 
 
-class ClickableCard(Themed, QFrame):
-    """Touch-friendly QFrame delegating custom chrome to the active ThemeStyle."""
-
-    clicked = pyqtSignal()
+class StyledCard(Themed, QFrame):
+    """Non-clickable QFrame delegating custom card chrome to the active ThemeStyle."""
 
     def __init__(self, object_name: str = "Card", parent=None, *, code: str = "", header_band: bool = False, footer_band: int = 0):
         super().__init__(parent)
         self.setObjectName(object_name)
-        self._press_pos = None
         self._code = code
         self._header_band = header_band
         self._footer_band = footer_band
@@ -50,6 +47,16 @@ class ClickableCard(Themed, QFrame):
         p.end()
         if not handled:
             super().paintEvent(event)
+
+
+class ClickableCard(StyledCard):
+    """Touch-friendly StyledCard emitting clicked on short taps."""
+
+    clicked = pyqtSignal()
+
+    def __init__(self, object_name: str = "Card", parent=None, *, code: str = "", header_band: bool = False, footer_band: int = 0):
+        super().__init__(object_name, parent, code=code, header_band=header_band, footer_band=footer_band)
+        self._press_pos = None
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
