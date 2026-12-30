@@ -83,9 +83,11 @@ from dash_modules.theme import (
     quota_role,
 )
 from dash_modules.weather import PRESET_CITIES, WeatherWorker
+from dash_modules.theme_styles import get_style
 from dash_modules.widgets import (
     BatteryWidget,
     ClickableCard,
+    HolidayScrollLabel,
     MiniBarChartWidget,
     MossLensWidget,
     QuotaBarWidget,
@@ -339,6 +341,10 @@ def swatch_icon(theme):
 def weather_icon(widget, item, theme, size):
     icon = item.get("icon", "")
     role = WEATHER_ROLES.get(item.get("color"), "sky")
+    pix = get_style(theme).weather_pixmap(icon, theme, size)
+    if pix is not None:
+        widget.setPixmap(pix)
+        return
     if qta and icon:
         try:
             widget.setPixmap(qta.icon(icon, color=getattr(theme, role)).pixmap(QSize(size, size)))
@@ -710,28 +716,24 @@ class DashboardWindow(QWidget):
         for widget in self.findChildren(QWidget):
             if isinstance(widget, Themed):
                 widget.apply_theme(theme)
+        st = get_style(theme)
         self.theme_btn.setText(theme.title)
-        self.theme_btn.setIcon(swatch_icon(theme))
+        t_icon, (iw, ih) = st.theme_button_icon(theme, swatch_icon)
+        self.theme_btn.setIcon(t_icon)
+        self.theme_btn.setIconSize(QSize(iw, ih))
         if hasattr(self, "badge_lbl"):
-            style = getattr(theme, "style", "bento")
-            if style == "ueg":
-                self.badge_lbl.setText("UEG // 550W")
-                self.moss_lens.show()
-            elif style == "stardew":
-                self.badge_lbl.setText("STARDEW // 牧场")
-                self.moss_lens.hide()
-            else:
-                self.badge_lbl.setText("DASHBOARD")
-                self.moss_lens.hide()
+            self.badge_lbl.setText(st.badge_text(theme))
+            self.moss_lens.setVisible(st.show_moss_lens())
         if hasattr(self, "calendar_overlay"):
             self.calendar_overlay.apply_theme(theme)
-        if qta:
-            try:
-                self.gear_btn.setIcon(qta.icon("fa5s.cog", color=theme.text))
-                self.gear_btn.setIconSize(QSize(38, 38))
-                self.gear_btn.setText("")
-            except Exception:
-                self.gear_btn.setText("⚙")
+        g_icon, (gw, gh) = st.gear_button_icon(theme, qta)
+        if g_icon is not None:
+            self.gear_btn.setIcon(g_icon)
+            self.gear_btn.setIconSize(QSize(gw, gh))
+            self.gear_btn.setText("")
+        else:
+            self.gear_btn.setIcon(QIcon())
+            self.gear_btn.setText("⚙")
         for key, button in self.theme_buttons.items():
             button.setObjectName("SwatchActive" if key == theme.name else "Swatch")
             button.style().unpolish(button)
@@ -787,7 +789,7 @@ class DashboardWindow(QWidget):
             root.addLayout(row)
 
     def _clock_card(self):
-        card = ClickableCard(code="UEG-01 // CLK")
+        card = ClickableCard(code="UEG-01 // CLK", footer_band=62)
         card.clicked.connect(lambda: self.open_overlay("calendar"))
         layout = card_layout(card)
         date_row = QHBoxLayout()
@@ -802,7 +804,7 @@ class DashboardWindow(QWidget):
         lunar_row = QHBoxLayout()
         lunar_row.setSpacing(16)
         self.lunar_lbl = make_label("", 30, "muted", bold=True)
-        self.holiday_pill = QLabel()
+        self.holiday_pill = HolidayScrollLabel()
         self.holiday_pill.setTextFormat(Qt.TextFormat.RichText)
         self.holiday_pill.setObjectName("HolidayUrgent")
         lunar_row.addWidget(self.lunar_lbl)
@@ -890,7 +892,7 @@ class DashboardWindow(QWidget):
         return card
 
     def _ai_card(self):
-        card = ClickableCard(code="550W-03 // AI", header_band=True)
+        card = ClickableCard(code="550W-03 // AI", header_band=True, footer_band=104)
         card.clicked.connect(lambda: self.open_overlay("ai"))
         layout = card_layout(card)
         header = QHBoxLayout()
@@ -933,7 +935,7 @@ class DashboardWindow(QWidget):
         return card
 
     def _todo_card(self):
-        card = ClickableCard(code="OPS-04 // TODO", header_band=True)
+        card = ClickableCard(code="OPS-04 // TODO", header_band=True, footer_band=62)
         card.clicked.connect(lambda: self.open_overlay("todo"))
         layout = card_layout(card)
         header = QHBoxLayout()

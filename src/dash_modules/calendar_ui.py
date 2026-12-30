@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import (
 
 from .holidays import day_holiday_info, lunar_full_text, upcoming_holidays
 from .theme import C_TEXT, FONT_MONO, get_theme
+from .theme_styles import get_style
 
 WEEKDAYS_CN = ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"]
 
@@ -99,19 +100,16 @@ class CalendarDayCell(QWidget):
             border_c.setAlpha(70)
             border_w = 1.0
 
-        style = getattr(t, "style", "bento")
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        rad = 2.0 if style == "ueg" else (8.0 if style == "stardew" else 18.0)
-        if style == "stardew" and self.in_month and not (self.is_today or self.is_selected):
-            bg = QColor("#f1cf8e")
-            border_c = QColor("#9c5924")
-            border_w = 2.0
-        elif style == "stardew" and not self.in_month:
-            bg = QColor("#e8d3aa")
-            bg.setAlpha(180)
-            border_c = QColor("#b88a56")
-            border_c.setAlpha(120)
-            border_w = 1.2
+        rad, bg_ov, border_ov, bw_ov = get_style(t).calendar_cell_style(
+            t, self.in_month, self.is_today, self.is_selected
+        )
+        if bg_ov is not None:
+            bg = bg_ov
+        if border_ov is not None:
+            border_c = border_ov
+        if bw_ov is not None:
+            border_w = bw_ov
         p.setBrush(bg)
         p.setPen(QPen(border_c, border_w))
         p.drawRoundedRect(r, rad, rad)
