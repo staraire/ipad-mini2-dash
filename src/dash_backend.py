@@ -33,6 +33,8 @@ BASE_DIR = "/opt/ipad-dash"
 CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
 SECRETS_PATH = os.path.join(BASE_DIR, "secrets.json")
 TODO_REFRESH_SEC = 5 * 60
+STARTUP_RETRY_SEC = 15.0
+STARTUP_MAX_FAST_RETRIES = 6
 STATE_PATH = "/tmp/ipad-dash-state.json"
 AI_CACHE_FILE = "/tmp/ipad-dash-ai-usage.json"
 TODO_CACHE_FILE = "/tmp/ipad-dash-todos.json"
@@ -885,6 +887,8 @@ class Backend:
         threading.Thread(target=self.fetch_todos_mcp, daemon=True).start()
         self.last_todo_try = time.monotonic()
 
+        weather_fast_retries = 0
+        todo_fast_retries = 0
         while self.running:
             self._sample_cpu()
             now_m = time.monotonic()
@@ -893,11 +897,28 @@ class Backend:
                 self.ip_str = get_wifi_ip()
                 self.apply_backlight()
                 self.apply_battery_limit()
-            if now_m - self.last_weather_try >= 20 * 60:
+            with self.lock:
+                w_ready = self.weather_freshness == "current"
+                t_ready = self.todo_freshness == "current"
+            w_interval = (
+                STARTUP_RETRY_SEC
+                if (not w_ready and weather_fast_retries < STARTUP_MAX_FAST_RETRIES)
+                else 20 * 60
+            )
+            if now_m - self.last_weather_try >= w_interval:
                 self.last_weather_try = now_m
+                if not w_ready and weather_fast_retries < STARTUP_MAX_FAST_RETRIES:
+                    weather_fast_retries += 1
                 threading.Thread(target=self._refresh_weather_now, daemon=True).start()
-            if now_m - self.last_todo_try >= TODO_REFRESH_SEC:
+            t_interval = (
+                STARTUP_RETRY_SEC
+                if (not t_ready and todo_fast_retries < STARTUP_MAX_FAST_RETRIES)
+                else TODO_REFRESH_SEC
+            )
+            if now_m - self.last_todo_try >= t_interval:
                 self.last_todo_try = now_m
+                if not t_ready and todo_fast_retries < STARTUP_MAX_FAST_RETRIES:
+                    todo_fast_retries += 1
                 threading.Thread(target=self.fetch_todos_mcp, daemon=True).start()
             self.write_state()
             time.sleep(1.0)
