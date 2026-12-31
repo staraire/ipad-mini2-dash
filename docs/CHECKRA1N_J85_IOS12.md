@@ -46,7 +46,8 @@ if [ "${1:-}" = "--busy-cpu" ]; then
 fi
 
 sudo systemctl stop ModemManager 2>/dev/null || true
-killall gvfs-gphoto2-volume-monitor gvfsd-gphoto2 2>/dev/null || true
+killall gvfs-gphoto2-volume-monitor gvfsd-gphoto2 gvfs-afc-volume-monitor 2>/dev/null || true
+sudo modprobe -r apple_mfi_fastcharge 2>/dev/null || true
 echo Y | sudo tee /sys/module/usbcore/parameters/old_scheme_first >/dev/null 2>&1 || true
 
 PIDS=""
@@ -120,6 +121,8 @@ All Done
 | 重试时在 `Preparation stage` 立刻报 `Sanity check transfer failed ... (error code: -26)` / `(error code: -21)` | 上一次 `DFU abort` 把 DFU BootROM 状态留脏了 | 长按 **电源键 + Home 键** 重新进入一次**干净的 DFU** 再跑 |
 | 日志停在 `Setting bootargs to: rootdev=md0` 后被 `Terminated` | 外层 `timeout`（如 65s）设得太短，在等待设备开机回连阶段提前杀掉了进程 | 不加 `timeout` 或设为 `≥ 180s`，一直等到打印 `All Done` |
 | 不同主板 USB 控制器在 `Right before trigger` 仍反复报 `-31` | A7 在部分 Linux xHCI 上对 USB 复位时序较敏感 | 重新进干净 DFU 后重跑，在出现 `Setting up the exploit` / `Right before trigger` 时**1 秒内快速拔插一次 Lightning 线**（兜底方案） |
+| 报 `-31` 后未退出旧进程直接重连，出现 `DFUSyncUpload FAILED: -1`，打印 `Checkmate!` 后又循环回到 `Exploiting` | `checkra1n -c` 失败后不会自动退出，旧进程继续接管重连设备会导致状态错乱 | 每次失败**必须先按 `Ctrl+C` 彻底退出旧进程**，再重进干净 DFU 并重新启动脚本 |
+| `dmesg` 频繁出现 `apple-mfi-fastcharge ... USBDEVFS_CONTROL failed ... ret -110` / `-71` | 内核快充驱动 `apple_mfi_fastcharge` 及 `gvfs-afc-volume-monitor` 抢占 Apple USB 设备重枚举 | 启动前卸载快充驱动（`sudo modprobe -r apple_mfi_fastcharge`）并停用 `gvfs-afc-volume-monitor`（已集成进 `run-checkra1n.sh`） |
 
 > 提示：如果目标是给 iPad mini 2 刷入 **Orchard Linux (Minimal Alpine)**，无需先跑 `checkra1n`，直接使用 [SETUP.md](./SETUP.md) 中的 `orchard launch --ibss` 即可。
 
